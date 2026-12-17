@@ -1,0 +1,100 @@
+# Raisha
+
+A release owner can leave one numerical bug with Raisha, come back to a tested diff and hear which decision still needs a human.
+
+Try the included delivery sample. A client displays 1,800 minutes for a 30-minute trip. The original test checks zero, so it misses the bug. A second client has no documented unit. Raisha can propose a correction to the first file. It leaves the second one alone.
+
+## Run locally
+
+Use Linux, Node 24, pnpm 10, Git, GNU diff, Bubblewrap at `/usr/bin/bwrap` with user namespaces enabled and FFmpeg with the `flite` filter and `libopus`. Run from the checkout root.
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm check
+pnpm test
+pnpm build
+pnpm start
+```
+
+Open [the local app](http://127.0.0.1:4173), choose **New shift**, keep **Local** selected and start. The authored sample should show five failing cases and two passing cases. This path uses no model. The server binds to loopback. Use it on a trusted single-user machine.
+
+For agent runs, supply a Gemini credential through your environment or secret manager. Install [Tirion](https://www.tirioncode.com/) for repair mode. Development used Tirion 0.5.0.983. The example configuration contains no credential.
+
+```sh
+tirion doctor --linux-sandbox
+export TIRION_SETTINGS_PATH="$PWD/tirion.example.toml"
+export TIRION_GOOGLE_KEY="${GEMINI_API_KEY:?Set GEMINI_API_KEY outside the checkout}"
+export TIRION_BUILD_PROVIDER_PROFILE=google
+export TIRION_BUILD_BASE_MODEL=gemini-2.5-flash
+pnpm start
+```
+
+Choose **Inspect** for an Omega review or **Repair** for a local proposal. Both send the question, contract and measurements to the configured model. Repair also exposes the authorized files to Tirion. Provider usage may incur charges. Use only small, trusted, authorized inputs without secrets.
+
+## What happens on a shift
+
+```mermaid
+flowchart LR
+  A[Owner and scope] --> B[Frozen input and baseline]
+  B --> C[Omega investigator]
+  C --> D{Repair permitted and needed?}
+  D -- Yes --> E[Tirion in a separate copy]
+  E --> F[Diff and isolated regression checks]
+  D -- No --> G[Omega reviewer]
+  F --> G
+  G --> H[Measured briefing and owner decision]
+```
+
+**Switch to read only** withdraws repair permission before Tirion starts. Each repair may touch the configured module and add one regression test. Raisha checks the file list and diff, runs the test against the original, runs all tests on the proposal and compares measured outputs with the contract. Test processes run inside a read-only Bubblewrap mount without inherited credentials or network access. This is for trusted modules, not arbitrary hostile code.
+
+A failed, missing or stale SonarQube result keeps the proposal on hold. **Keep for review** and **Set aside** record a local owner decision. Nothing automatically edits the checkout, publishes a branch or merges a change. The spoken briefing uses measurements and gate records. Model notes are separate and fallible.
+
+## Interrupt and recover
+
+```sh
+node --import tsx src/cli.ts run repair "Correct the documented time estimate. Leave the legacy client alone."
+```
+
+The first output line includes the shift ID. In a second terminal inspect `.raisha/<id>/checkpoint.json`. Once verification is complete and `nextNodeIds` contains `review`, kill the worker process with `kill -KILL <node-pid>`. Then run the following with the original ID.
+
+```sh
+pnpm shift resume <id>
+pnpm shift show <id>
+```
+
+Compare the patch SHA-256 and count the `intent`, `patch` and `after` events. Each should appear once. Omega resumes at the saved step. An interrupted model call may repeat. An uncertain write stays on hold for inspection. A process lock prevents two workers from starting the same shift. A failed provider step can be retried from its last safe checkpoint. See the [record of a real restart](runs/restart.md).
+
+## Overnight check
+
+```sh
+pnpm shift watch <completed-sample-repair-id>
+```
+
+Leave the host awake. A separate crew checks 29 disjoint batches of 300 integer inputs over seven hours. Every 15 minutes it checks the patch digest, measures the original, checks the candidate, requests the base gate if configured and records the review. The first batch runs immediately. A missing pass, provider failure or interrupted process invalidates that run. Restart with a new log. Raw JSON lines in `runs/` and private journals in `.raisha/` require review before sharing. A partial log proves only the elapsed work.
+
+## Own inputs and cloud checks
+
+Set `RAISHA_TARGET` to a flat directory with a `contract.md`, `cases.json`, a self-contained ES module and a Node test. Follow [the example](sample/cases.json). Each case takes one finite number and expects one finite number. Use regular files up to 64 KiB each and reserve `regression.test.mjs` for Raisha. This version supports one module per assignment. The extended range audit and candidate commit check are specific to the included delivery contract.
+
+Use `SONAR_PROJECT_KEY` for the corresponding SonarQube Cloud project and, if needed, `SONAR_TOKEN` outside the checkout. The base check compares the latest main analysis with the recorded source revision. A green base does not approve a patch. For a separately reviewed sample commit already present locally and analyzed on a branch, run the gate command.
+
+```sh
+pnpm shift gate <id> <40-character-commit-sha> <branch>
+```
+
+The exact parent, changed paths, file modes, blob contents and patch hash must match before the cloud check. The CLI does not upload code or create a project.
+
+## Optional private delivery
+
+After explicit recipient approval, configure either `TELEGRAM_BOT_TOKEN` and positive `TELEGRAM_CHAT_ID`, or `SLACK_BOT_TOKEN` and a direct-message `SLACK_CHANNEL_ID`. Only the following explicit commands send anything.
+
+```sh
+pnpm shift deliver <id> telegram --send
+pnpm shift deliver <id> slack --send
+```
+
+Telegram receives the recorded voice briefing and caption. Slack receives a text report. Both include the shift ID. A delivery intent is saved before transmission. Repeated commands return the confirmed receipt or require manual reconciliation if the result is uncertain. The tests exercise simulated provider responses. Live delivery and inbound chat are unverified.
+
+## Credits
+
+Built by Shobha Vashishtha. [Tirion](https://www.tirioncode.com/) was the primary coding tool for the worker, gate checks, UI and adapters. Codex assisted with planning, integration, corrections, tests, documentation and review. [Future AGI Omega](https://github.com/future-agi/omega) coordinates two agents and a verification tool. Gemini powers the investigator and reviewer and was used with Tirion. FFmpeg and Flite synthesize local speech. This project is licensed under [MIT](LICENSE).

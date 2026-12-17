@@ -1,0 +1,3 @@
+[provider_profiles.google]
+service = "google"
+authentication = { primary = { source = "environment", name = "TIRION_GOOGLE_KEY" } }
