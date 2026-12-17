@@ -191,3 +191,62 @@ test('a Friday wait never spills into the weekend', async (t) => {
   }
   assert.equal(q.calls.length, 0);
 });
+
+test('scheduled plan waits for a fresh Slack page after an outage across restart', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'slack-fresh-'));
+  const vault = new Connections(join(home, 'vault'));
+  vault.connect('slack', { channel: 'D77', owner: 'U42', token: 'xoxb-test-only' }, '');
+  let now = morning - minute;
+  const loads: Load[] = [];
+  const open = () =>
+    new Agenda(
+      home,
+      vault,
+      async (counts) => {
+        loads.push(counts);
+        return 'Ready';
+      },
+      () => now,
+    );
+  let app = open();
+  t.after(() => {
+    app.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  const pages = [
+    { more: false, cursor: 'first', items: [] },
+    { more: true, cursor: 'earlier', items: [{ id: 'two', text: 'Second' }] },
+    { more: false, cursor: 'high', items: [{ id: 'one', text: 'First' }] },
+    { more: false, cursor: 'fresh', items: [{ id: 'three', text: 'Arrived during catch-up' }] },
+  ];
+  vault.poll = async () => ({ bound: 'same', ...pages.shift()! });
+  await app.apply(run('slack'));
+  await app.apply(run('slack', 'enable'));
+  const old = process.env.GEMINI_API_KEY;
+  try {
+    process.env.GEMINI_API_KEY = 'test-only';
+    await app.apply(run('plan', 'enable'));
+  } finally {
+    if (old === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = old;
+  }
+  now = morning;
+  await app.tick();
+  assert.equal(loads.length, 0);
+  now += 5 * minute;
+  await app.tick();
+  assert.equal(app.view().tasks.length, 2);
+  assert.equal(loads.length, 0);
+  app.close();
+  app = open();
+  now += 5 * minute;
+  await app.tick();
+  await app.tick();
+  assert.deepEqual(
+    loads.map((x) => x.open),
+    [3],
+  );
+  assert.match(app.view().jobs.brief.result!, /^3 open tasks/);
+  assert.doesNotMatch(app.view().jobs.brief.result!, /Incomplete/);
+  assert.equal(pages.length, 0);
+});

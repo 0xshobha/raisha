@@ -91,7 +91,10 @@ type State = {
   history: Entry[];
   jobs: Record<Job, Routine>;
   previous: Partial<
-    Record<Feed, { cursor: string; bound: string; draining?: boolean; recentDigest?: string }>
+    Record<
+      Feed,
+      { cursor: string; bound: string; draining?: boolean; refreshPending?: boolean; recentDigest?: string }
+    >
   >;
   protected: boolean;
   agendaRevision?: number;
@@ -116,7 +119,9 @@ function incompleteImports(s: State, now: number, includeActive = true) {
     if (job.enabled && job.next <= now && (job.retryAt ?? 0) > now) return true;
     const previous = s.previous[feed];
     return (
-      !!previous && (previous.draining === true || (feed === 'slack' && previous.draining === undefined))
+      !!previous &&
+      (previous.draining === true ||
+        (feed === 'slack' && (previous.draining === undefined || previous.refreshPending === true)))
     );
   });
   return pending.length
@@ -748,7 +753,8 @@ export class Agenda {
     const j = s.jobs[kind];
     const { cursor, bound, items } = batch;
     let count = 0;
-    if (s.previous[kind]?.bound !== bound) {
+    const previous = s.previous[kind];
+    if (previous?.bound !== bound) {
       if (kind === 'slack') this.db.exec('DELETE FROM slackPages');
       delete j.repliesSince;
       delete j.contractAccess;
@@ -756,7 +762,17 @@ export class Agenda {
       delete j.replyStatus;
     }
     const draining = kind === 'slack' ? this.slackWindow(batch) : !!batch.more;
-    s.previous[kind] = { cursor, bound, draining, recentDigest: batch.recentDigest };
+    // A finished Slack window covers only messages up to its original high timestamp.
+    // Wait for a fresh read above that boundary before releasing a scheduled plan.
+    const refreshPending =
+      kind === 'slack' && previous?.bound === bound && previous.draining !== false && draining === false;
+    s.previous[kind] = {
+      cursor,
+      bound,
+      draining,
+      refreshPending: refreshPending || undefined,
+      recentDigest: batch.recentDigest,
+    };
     if (draining === undefined)
       return { detail: 'Catching up. Waiting for earlier Slack messages.', reply: undefined };
     const chat =
@@ -782,7 +798,7 @@ export class Agenda {
       }
     }
     checkCapacity(s, 0);
-    const reply = chat?.summary(at, count, draining);
+    const reply = chat?.summary(at, count, draining || refreshPending);
     if (reply) {
       j.replyId = id;
       j.replyStatus = unconfirmed;
@@ -796,6 +812,7 @@ export class Agenda {
     }
     let detail = count + ' new ' + (count === 1 ? 'task' : 'tasks');
     if (kind === 'gmail' && cursor) detail += ' · More starred mail available';
+    if (refreshPending) detail += ' · Checking for newer messages on the next sync.';
     if (draining) {
       detail +=
         kind === 'slack' ? ' · More Slack messages queued' : ' · Full page. More messages may be waiting.';

@@ -973,10 +973,13 @@ test('Slack waits for older commands across restart and backoff, then replies on
   assert.equal(tasks[2].starred, true);
   assert.equal(tasks[2].completed, null);
   await q.app.apply(job('brief'));
-  assert.doesNotMatch(q.app.view().jobs.brief.result!, /Incomplete imports/);
+  assert.match(q.app.view().jobs.brief.result!, /Incomplete imports.*Slack/);
+  assert.match(q.replies[1], /More messages may be waiting/);
   q.restart();
   await q.page(false);
   assert.equal(q.requests.at(-1)!.get('oldest'), '107.000000');
+  await q.app.apply(job('brief'));
+  assert.doesNotMatch(q.app.view().jobs.brief.result!, /Incomplete imports/);
   assert.equal(q.replies.length, 2);
 });
 
@@ -995,6 +998,10 @@ test('Slack drains long windows in bounded batches and checks the recipient befo
   await q.run();
   assert.equal(q.requests.length, 9);
   assert.equal(q.app.view().tasks[0].title, '109');
+  assert.match(q.app.view().jobs.slack.result!, /Checking for newer messages/);
+  q.restart();
+  await q.app.apply(job('brief'));
+  assert.match(q.app.view().jobs.brief.result!, /Incomplete imports.*Slack/);
   await q.page(true, [120, 'Private']);
   await q.page(false, [110, 'Next']);
   assert.equal(q.requests.at(-2)!.get('oldest'), '109.000000');
