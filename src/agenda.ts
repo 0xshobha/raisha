@@ -3,7 +3,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { mkdirSync, lstatSync, closeSync, openSync, constants } from 'node:fs';
 import { z } from 'zod';
-import { advance, cadence, morning, parseList } from './pace.ts';
+import { advance, cadence, parseList } from './pace.ts';
+import { morning, nextDaily, weekend } from './time.ts';
 import {
   feeds,
   type Entry,
@@ -33,6 +34,14 @@ const input = {
 };
 const match = { id: z.string().uuid(), version: z.number().int().nonnegative() };
 export const command = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('schedule'),
+      job: z.enum(['brief', 'plan']),
+      time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+      weekdays: z.boolean(),
+    })
+    .strict(),
   z.object({ action: z.literal('alerts'), enable: z.boolean() }).strict(),
   z.object({ action: z.literal('add'), ...input }).strict(),
   z.object({ action: z.literal('import'), text: z.string().max(32000) }).strict(),
@@ -68,8 +77,8 @@ function initial(now: number): State {
     previous: {},
     protected: false,
     jobs: {
-      brief: routine(morning(now), 1440, true),
-      plan: routine(morning(now), 1440),
+      brief: routine(nextDaily(now), 1440, true),
+      plan: routine(nextDaily(now), 1440),
       check: routine(now, 60),
       gmail: routine(now, 15),
       telegram: routine(now, 2),
@@ -110,7 +119,7 @@ function append(s: State, t: Pick<Task, 'title' | 'source'>, now: number) {
 }
 function changeTask(
   s: State,
-  c: Exclude<z.infer<typeof command>, { action: 'routine' | 'alerts' }>,
+  c: Exclude<z.infer<typeof command>, { action: 'routine' | 'alerts' | 'schedule' }>,
   now: number,
 ) {
   if (c.action === 'import') {
@@ -279,6 +288,15 @@ export class Agenda {
   }
   async apply(raw: unknown) {
     const c = command.parse(raw);
+    if (c.action === 'schedule') {
+      return this.transaction((s) => {
+        const j = s.jobs[c.job],
+          now = this.clock();
+        if (j.lease && j.lease.until > now) throw Error('Already working');
+        j.schedule = { time: c.time, weekdays: c.weekdays };
+        j.next = nextDaily(now, j.schedule);
+      });
+    }
     if (c.action === 'alerts') {
       return this.transaction((s) => {
         if (!c.enable) {
@@ -313,7 +331,7 @@ export class Agenda {
       if (feeds.some((f) => f === kind) && !this.vault.status()[kind as Feed]) throw Error('Connect first');
       j.enabled = true;
       j.failures = 0;
-      j.next = j.period === 1440 ? morning(this.clock()) : this.clock();
+      j.next = j.period === 1440 ? nextDaily(this.clock(), j.schedule) : this.clock();
     });
   }
   private claim(kind: Job, manual: boolean) {
@@ -325,10 +343,14 @@ export class Agenda {
         if (manual) throw Error('Already working');
         return;
       }
+      if (!manual && j.schedule?.weekdays && weekend(now)) {
+        j.next = nextDaily(now, j.schedule);
+        return;
+      }
       if (j.lease && !j.lease.cancelled && kind === 'plan') {
         delete j.lease;
         j.error = 'Plan interrupted. Run it again when ready.';
-        j.next = morning(now);
+        j.next = nextDaily(now, j.schedule);
         return;
       }
       j.lease = { id: randomUUID(), until: now + 180000 };
@@ -389,7 +411,7 @@ export class Agenda {
         if (kind === 'check' || j.failures >= 4) j.enabled = false;
         j.next =
           kind === 'plan'
-            ? morning(at)
+            ? nextDaily(at, j.schedule)
             : at + minute * Math.min(60, j.period * 2 ** Math.min(j.failures - 1, 5));
         log(s, { kind, at, detail: reason });
         return;
@@ -420,7 +442,7 @@ export class Agenda {
       j.finished = at;
       j.failures = 0;
       delete j.error;
-      j.next = j.period === 1440 ? morning(at) : at + j.period * minute;
+      j.next = j.period === 1440 ? nextDaily(at, j.schedule) : at + j.period * minute;
       log(s, { kind, at, detail });
     });
   }

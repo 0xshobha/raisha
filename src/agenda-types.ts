@@ -22,6 +22,7 @@ export type Routine = {
   next: number;
   period: number;
   failures: number;
+  schedule?: { time: string; weekdays: boolean };
   finished?: number;
   result?: string;
   error?: string;
@@ -52,3 +53,5 @@ export const names: Record<Job, string> = {
   brief: 'Morning briefing',
   plan: 'Focus plan',
 };
+
+export const defaultSchedule = { time: '08:00', weekdays: false };

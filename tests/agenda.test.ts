@@ -443,3 +443,27 @@ test('pair, authorize, import all four feeds, retry, disconnect and relock over 
   await post({ action: 'lock' }, cookie);
   assert.equal((await post({ action: 'read' }, cookie)).code, 401);
 });
+
+test('a custom weekday schedule persists without enabling plans or replaying a missed weekend', async () => {
+  let at = Date.parse('2026-12-18T21:16:30+05:30');
+  const create = () => new Agenda(join(home, 'schedule'), new Connections(), undefined, () => at);
+  const a = create();
+  const save = { action: 'schedule', job: 'brief', time: '21:17', weekdays: true };
+  for (const bad of ['25:01', '8:00', '08:61', 'NaN'])
+    await assert.rejects(a.apply({ ...save, time: bad }));
+  await a.apply(save);
+  await a.apply({ ...save, job: 'plan' });
+  assert.equal(a.view().jobs.plan.enabled, false);
+  assert.equal(a.view().jobs.brief.next, at + 30000);
+  a.close();
+  at = Date.parse('2026-12-19T10:01:00+05:30');
+  const b = create();
+  await b.tick();
+  assert.equal(b.view().jobs.brief.finished, undefined);
+  at = Date.parse('2026-12-21T21:17:00+05:30');
+  assert.equal(b.view().jobs.brief.next, at);
+  await b.tick();
+  assert.equal(b.view().jobs.brief.finished, at);
+  assert.equal(b.view().jobs.brief.next, at + 86400000);
+  b.close();
+});

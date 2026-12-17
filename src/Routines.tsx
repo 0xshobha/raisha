@@ -1,14 +1,59 @@
-import { names, feeds, type AgendaView, type Feed } from './agenda-types.ts';
+import { useState } from 'react';
+import { names, feeds, defaultSchedule, type AgendaView, type Feed } from './agenda-types.ts';
 
-export function Routines({
-  view,
-  submit,
+type Submit = (data: object) => Promise<boolean>;
+function RoutineTime({
+  kind,
+  current,
   busy,
+  submit,
 }: {
-  view: AgendaView;
-  submit: (data: object) => Promise<boolean>;
+  kind: string;
+  current: typeof defaultSchedule;
   busy: boolean;
+  submit: Submit;
 }) {
+  const [time, setTime] = useState(current.time);
+  const [weekdays, setWeekdays] = useState(current.weekdays);
+  const changed = time !== current.time || weekdays !== current.weekdays;
+  return (
+    <form
+      className="routine-actions day-schedule"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (changed && !busy) void submit({ action: 'schedule', job: kind, time, weekdays });
+      }}
+    >
+      <label>
+        Time (IST)
+        <input
+          required
+          type="time"
+          value={time}
+          disabled={busy}
+          onChange={(e) => setTime(e.target.value)}
+        />
+      </label>
+      <label>
+        Repeat
+        <select
+          value={weekdays ? 'weekdays' : 'daily'}
+          disabled={busy}
+          onChange={(e) => setWeekdays(e.target.value === 'weekdays')}
+        >
+          <option value="daily">Every day</option>
+          <option value="weekdays">Mon to Fri</option>
+        </select>
+      </label>
+      {changed && (
+        <button className="outlined" disabled={!time || busy} type="submit">
+          Save schedule
+        </button>
+      )}
+    </form>
+  );
+}
+export function Routines({ view, submit, busy }: { view: AgendaView; submit: Submit; busy: boolean }) {
   const kinds = ['brief', 'plan', 'check', ...feeds] as const;
 
   return (
@@ -35,16 +80,16 @@ export function Routines({
 
         let description = '';
         if (isBrief) {
-          description = 'Daily 08:00 IST local summary';
+          description = 'Summarize open tasks and pending reviews locally.';
         } else if (isPlan) {
-          description =
-            'At 08:00 IST, Omega shares workload counts with Gemini for a plan. Model charges may apply.';
+          description = 'Omega shares workload counts with Gemini for a plan. Model charges may apply.';
         } else if (isCheck) {
           description = 'System sandbox checks the current authorized target hourly and pauses on change';
         } else if (isFeed) {
           description = 'Import to tasks every ' + job.period + ' minutes.';
         }
 
+        const schedule = job.schedule ?? defaultSchedule;
         const nextRun = job.enabled ? formatTime(job.next) : null;
         const isPending = job.lease && job.lease.until > Date.now();
 
@@ -60,6 +105,15 @@ export function Routines({
               {nextRun && <span>Next {nextRun} IST</span>}
               {isPending && <span>Running…</span>}
             </div>
+            {(isPlan || isBrief) && (
+              <RoutineTime
+                key={kind + schedule.time + String(schedule.weekdays)}
+                kind={kind}
+                current={schedule}
+                busy={busy || !!isPending}
+                submit={submit}
+              />
+            )}
             {job.result && <p>{job.result}</p>}
             {job.error && (
               <p role="status" className="routine-error">

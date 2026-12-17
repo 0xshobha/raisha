@@ -494,3 +494,18 @@ aside .history {
   font-size: 13px;
   color: #516079;
 }
+
+.routine-actions.day-schedule {
+  align-items: flex-end;
+  gap: 12px;
+  margin: 14px 0;
+}
+.day-schedule label {
+  flex: 0 1 145px;
+  min-width: 0;
+}
+.day-schedule input,
+.day-schedule select {
+  width: 100%;
+  height: 38px;
+}
