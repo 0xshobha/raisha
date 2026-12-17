@@ -133,8 +133,9 @@ test('a lost worker lease expires and cannot overwrite the recovered batch', asy
   assert.equal(b.view().tasks.length, 1);
   b.close();
 });
-test('the HTTP agenda requires pairing once connected and never returns a secret', async (t) => {
-  const dir = join(home, 'pairing');
+async function webAgenda(t: import('node:test').TestContext, name: string) {
+  const dir = join(home, name, 'keys');
+  process.env.RAISHA_HOME = join(home, name);
   process.env.RAISHA_VAULT = dir;
   process.env.PORT = '4173';
   const { server } = await import('../src/server.ts');
@@ -142,38 +143,46 @@ test('the HTTP agenda requires pairing once connected and never returns a secret
   await new Promise<void>((resolve) => server.once('listening', resolve));
   t.after(() => {
     server.close();
+    process.env.RAISHA_HOME = home;
     delete process.env.RAISHA_VAULT;
   });
   const address = server.address();
   assert.ok(address && typeof address === 'object');
   const origin = 'http://127.0.0.1:4173';
   const { request } = await import('node:http');
-  function post(input: object, cookie = '', site = origin, path = '/api/agenda') {
-    return new Promise<{ code: number; body: string; cookie: string }>((resolve, reject) => {
-      const req = request(
-        {
-          port: (address as { port: number }).port,
-          host: '127.0.0.1',
-          method: 'POST',
-          path,
-          headers: { host: '127.0.0.1:4173', origin: site, 'Content-Type': 'application/json', cookie },
-        },
-        (res) => {
-          let body = '';
-          res.on('data', (chunk) => (body += chunk));
-          res.on('end', () =>
-            resolve({
-              body,
-              code: res.statusCode!,
-              cookie: res.headers['set-cookie']?.[0].split(';')[0] || '',
-            }),
-          );
-        },
-      );
-      req.on('error', reject);
-      req.end(JSON.stringify(input));
-    });
+  function post(input: object | undefined, cookie = '', site = origin, path = '/api/agenda') {
+    return new Promise<{ code: number; body: string; cookie: string; location?: string }>(
+      (resolve, reject) => {
+        const req = request(
+          {
+            port: (address as { port: number }).port,
+            host: '127.0.0.1',
+            method: input ? 'POST' : 'GET',
+            path,
+            headers: { host: '127.0.0.1:4173', origin: site, 'Content-Type': 'application/json', cookie },
+          },
+          (res) => {
+            let body = '';
+            res.on('data', (chunk) => (body += chunk));
+            res.on('end', () =>
+              resolve({
+                body,
+                code: res.statusCode!,
+                location: res.headers.location,
+                cookie: res.headers['set-cookie']?.[0].split(';')[0] || '',
+              }),
+            );
+          },
+        );
+        req.on('error', reject);
+        req.end(JSON.stringify(input));
+      },
+    );
   }
+  return { dir, post, origin };
+}
+test('the HTTP agenda requires pairing once connected and never returns a secret', async (t) => {
+  const { dir, post, origin } = await webAgenda(t, 'pairing');
   const read = { action: 'read' };
   assert.equal((await post(read, '', 'https://example.org')).code, 403);
   const link = {
@@ -347,4 +356,90 @@ test('crash after dispatch leaves an unconfirmed receipt and suppresses duplicat
   await b.tick();
   assert.equal(bodies.length, 1);
   b.close();
+});
+
+test('pair, authorize, import all four feeds, retry, disconnect and relock over loopback HTTP', async (t) => {
+  const profile = { emailAddress: 'test@example.org' };
+  const id = '17',
+    channel = '77',
+    owner = 'U99',
+    bot = { id: 123, is_bot: true };
+  const dm = { type: 'private', id: 17 };
+  const mail = {
+    id: 'a1',
+    labelIds: ['STARRED'],
+    payload: { headers: [{ name: 'Subject', value: 'Mail task' }] },
+  };
+  const responses: Record<string, unknown> = {
+    'oauth2.googleapis.com/token': {
+      access_token: 'test-access',
+      refresh_token: 'test-refresh',
+      scope: 'https://www.googleapis.com/auth/gmail.metadata',
+    },
+    'gmail.googleapis.com/gmail/v1/users/me/profile': profile,
+    'gmail.googleapis.com/gmail/v1/users/me/messages': { messages: [{ id: mail.id, threadId: 'th' }] },
+    'gmail.googleapis.com/gmail/v1/users/me/messages/a1': mail,
+    'api.telegram.org/bot123:dummy-only/getMe': { ok: true, result: bot },
+    'api.telegram.org/bot123:dummy-only/getUpdates': {
+      ok: true,
+      result: [
+        { update_id: 6, message: { message_id: 5, chat: dm, from: { id: 17 }, text: 'Telegram task' } },
+      ],
+    },
+    'discord.com/api/v10/channels/77': { id: channel, type: 1, recipients: [{ id }] },
+    'discord.com/api/v10/channels/77/messages': [
+      { id: '48', author: { id }, channel_id: channel, content: 'Discord task' },
+    ],
+    'slack.com/api/conversations.info': { ok: true, channel: { id: 'D88', user: owner, is_im: true } },
+    'slack.com/api/conversations.history': {
+      ok: true,
+      messages: [{ type: 'message', user: owner, text: 'Slack task', ts: '12000000.000123' }],
+    },
+  };
+  let outages = 1;
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const { host, pathname } = new URL(url);
+    assert.equal(options.redirect, 'error');
+    if (pathname.endsWith('history') && outages-- > 0) return new Response(null, { status: 429 });
+    const payload = responses[host + pathname];
+    assert.ok(payload);
+    return Response.json(payload);
+  });
+  const { post, dir, origin } = await webAgenda(t, 'imports');
+  const key = readFileSync(join(dir, 'pair'), 'utf8');
+  const { cookie } = await post({ action: 'pair', key });
+  assert.ok(cookie);
+  const connect = (feed: string, config: object) => post({ action: 'connect', feed, config }, cookie);
+  const client = {
+    id: 'desktop.apps.googleusercontent.com',
+    secret: 'test-only',
+    email: profile.emailAddress,
+  };
+  const consent = await connect('gmail', client);
+  const params = new URL(JSON.parse(consent.body).url).searchParams;
+  assert.equal(params.get('redirect_uri'), origin + '/connect/google');
+  const callback = '/connect/google?code=test&state=' + params.get('state');
+  assert.equal((await post(undefined, '', origin, callback)).location, '/#connections/failed');
+  assert.equal((await post(undefined, cookie, origin, callback)).location, '/#connections');
+  assert.equal((await post(undefined, cookie, origin, callback)).location, '/#connections/failed');
+  await connect('telegram', { channel: id, owner: id, token: '123:dummy-only' });
+  await connect('discord', { channel, owner: id, token: 'dummy-only' });
+  await connect('slack', { channel: 'D88', owner, token: 'dummy-only' });
+  const feeds = ['gmail', 'telegram', 'discord', 'slack'];
+  const sync = async (feed: string) => JSON.parse((await post(job(feed), cookie)).body);
+  const failed = await sync('slack');
+  assert.equal(failed.jobs.slack.failures, 1);
+  for (const feed of feeds) {
+    const imported = await sync(feed);
+    assert.equal(imported.jobs[feed].result, '1 new task', feed);
+    assert.equal((await sync(feed)).jobs[feed].result, '0 new tasks', feed);
+    await post({ action: 'disconnect', feed }, cookie);
+  }
+  const view = await post({ action: 'read' }, cookie);
+  const { tasks, connected } = JSON.parse(view.body);
+  assert.deepEqual(tasks.map((t: { source: string }) => t.source).sort(), feeds.toSorted());
+  assert.ok(Object.values(connected).every((v) => !v));
+  assert.doesNotMatch(view.body, /test-refresh|test-access|dummy-only|@example|test-only/);
+  await post({ action: 'lock' }, cookie);
+  assert.equal((await post({ action: 'read' }, cookie)).code, 401);
 });
