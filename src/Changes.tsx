@@ -34,6 +34,56 @@ interface FileDiff {
   removals: number;
 }
 
+// Consume the declared hunk lengths before looking for the next file header.
+// A source line can itself look like a paired "---" and "+++" header.
+export function parsePatch(patch: string): FileDiff[] {
+  const lines = patch.split('\n'),
+    files: FileDiff[] = [];
+  let file: FileDiff | undefined;
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i++];
+    if (!line || /^(diff --git |index |new file mode |deleted file mode )/.test(line)) continue;
+    if (line.startsWith('--- ') && lines[i]?.startsWith('+++ ')) {
+      const oldPath = line.slice(4).replace(/^a\//, ''),
+        newPath = lines[i++].slice(4).replace(/^b\//, '');
+      file = {
+        oldPath,
+        newPath,
+        isNew: oldPath === '/dev/null',
+        isDeleted: newPath === '/dev/null',
+        hunks: [],
+        additions: 0,
+        removals: 0,
+      };
+      files.push(file);
+      continue;
+    }
+    const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (!match || !file) return [];
+    const h: Hunk = {
+      oldStart: +match[1],
+      oldLines: Number(match[2] ?? 1),
+      newStart: +match[3],
+      newLines: Number(match[4] ?? 1),
+      content: [],
+    };
+    let before = h.oldLines,
+      after = h.newLines;
+    while (before > 0 || after > 0) {
+      const entry = lines[i++];
+      if (!entry || ![' ', '+', '-'].includes(entry[0])) return [];
+      if (entry[0] !== '+') before--;
+      else file.additions++;
+      if (entry[0] !== '-') after--;
+      else file.removals++;
+      if (before < 0 || after < 0) return [];
+      h.content.push(entry);
+      if (lines[i]?.startsWith('\\ No newline')) h.content.push(lines[i++]);
+    }
+    file.hunks.push(h);
+  }
+  return files.every((f) => f.hunks.length) ? files : [];
+}
 export function Changes({ patch, hash }: ChangesProps) {
   const [collapsedFiles, setCollapsedFiles] = useState<Record<string, boolean>>({});
   const [showChangesOnly, setShowChangesOnly] = useState<boolean>(false);
@@ -42,116 +92,7 @@ export function Changes({ patch, hash }: ChangesProps) {
   const [copiedHash, setCopiedHash] = useState<boolean>(false);
   const [copiedPatch, setCopiedPatch] = useState<boolean>(false);
 
-  // Parse unified diff string into structured FileDiff objects
-  const files = useMemo(() => {
-    if (!patch || typeof patch !== 'string') return [];
-
-    const fileDiffs: FileDiff[] = [];
-    const filePatches = patch.split(/(?=^--- (?:a\/|\/dev\/null))/m);
-
-    for (const fp of filePatches) {
-      if (!fp.trim()) continue;
-
-      const lines = fp.split('\n');
-      let oldPath = '';
-      let newPath = '';
-      let isNew = false;
-      let isDeleted = false;
-      const hunks: Hunk[] = [];
-      let currentHunk: Hunk | null = null;
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-
-        if (line.startsWith('--- ')) {
-          if (line === '--- /dev/null') {
-            isNew = true;
-            oldPath = '/dev/null';
-          } else {
-            oldPath = line.replace('--- a/', '').replace('--- ', '');
-          }
-        } else if (line.startsWith('+++ ')) {
-          if (line === '+++ /dev/null') {
-            isDeleted = true;
-            newPath = '/dev/null';
-          } else {
-            newPath = line.replace('+++ b/', '').replace('+++ ', '');
-          }
-        } else if (line.startsWith('@@ ')) {
-          if (currentHunk) {
-            hunks.push(currentHunk);
-          }
-          const match = line.match(/@@ -(\d+),?(\d*) \+(\d+),?(\d*) @@/);
-          if (match) {
-            currentHunk = {
-              oldStart: parseInt(match[1], 10),
-              oldLines: match[2] ? parseInt(match[2], 10) : 1,
-              newStart: parseInt(match[3], 10),
-              newLines: match[4] ? parseInt(match[4], 10) : 1,
-              content: [],
-            };
-          }
-        } else if (currentHunk) {
-          if (line.startsWith('+') || line.startsWith('-') || line.startsWith(' ')) {
-            currentHunk.content.push(line);
-          } else if (line.startsWith('\\ No newline')) {
-            // ignore
-          } else if (
-            !line.startsWith('diff') &&
-            !line.startsWith('index') &&
-            !line.startsWith('---') &&
-            !line.startsWith('+++')
-          ) {
-            // Sometimes context lines or trailing stuff can appear, push if inside hunk and starts with valid diff char
-            // Actually standard diff lines always start with '+', '-', or ' '
-          }
-        }
-      }
-
-      if (currentHunk) {
-        hunks.push(currentHunk);
-      }
-
-      // If paths weren't found via --- / +++, try fallback parsing from diff header
-      if (!oldPath && !newPath) {
-        const headerMatch = lines[0]?.match(/a\/(.+?) b\/(.+)/);
-        if (headerMatch) {
-          oldPath = headerMatch[1];
-          newPath = headerMatch[2];
-        } else {
-          oldPath = 'unknown';
-          newPath = 'unknown';
-        }
-      }
-
-      if (oldPath === '/dev/null' && newPath) oldPath = newPath;
-      if (newPath === '/dev/null' && oldPath) newPath = oldPath;
-
-      // Calculate total additions and removals
-      let additions = 0;
-      let removals = 0;
-
-      for (const hunk of hunks) {
-        for (const l of hunk.content) {
-          if (l.startsWith('+')) additions++;
-          else if (l.startsWith('-')) removals++;
-        }
-      }
-
-      fileDiffs.push({
-        oldPath,
-        newPath,
-        isNew,
-        isDeleted,
-        hunks,
-        additions,
-        removals,
-      });
-    }
-
-    return fileDiffs;
-  }, [patch]);
-
+  const files = useMemo(() => parsePatch(patch), [patch]);
   // Compute overall stats
   const totalStats = useMemo(() => {
     let additions = 0;
@@ -211,7 +152,14 @@ export function Changes({ patch, hash }: ChangesProps) {
 
   const shortHash = hash ? hash.slice(0, 7) : '';
 
-  if (!patch || files.length === 0) {
+  if (patch && !files.length)
+    return (
+      <section>
+        <p>Showing the original diff. Its structure could not be verified.</p>
+        <pre>{patch}</pre>
+      </section>
+    );
+  if (!patch) {
     return (
       <div className="changes">
         <div className="tools">
@@ -241,8 +189,8 @@ export function Changes({ patch, hash }: ChangesProps) {
           const content = hunk.content
             .map((line) => ({
               line,
-              oldLineNum: line.startsWith('+') ? null : oldNumber++,
-              newLineNum: line.startsWith('-') ? null : newNumber++,
+              oldLineNum: /^[+\\]/.test(line) ? null : oldNumber++,
+              newLineNum: /^[-\\]/.test(line) ? null : newNumber++,
             }))
             .filter(
               ({ line }) =>

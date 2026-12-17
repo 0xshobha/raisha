@@ -15,58 +15,46 @@ interface ChecksProps {
   s: Shift;
 }
 
-type FilterTab = 'all' | 'originally_failed' | 'still_failing' | 'fixed';
+type FilterTab = 'all' | 'originally_failed' | 'still_failing' | 'fixed' | 'regressed';
+
+export function comparisonRows(s: Pick<Shift, 'baseline' | 'after'>) {
+  const pending = [...(s.after ?? [])];
+  const pairs = (s.baseline ?? []).map((b) => {
+    const i = pending.findIndex((a) => a.input === b.input && a.expected === b.expected);
+    const a = i < 0 ? undefined : pending.splice(i, 1)[0];
+    return { ...b, originalActual: b.actual, proposalActual: a?.actual ?? null };
+  });
+  return [...pairs, ...pending.map((a) => ({ ...a, originalActual: null, proposalActual: a.actual }))].map(
+    (row, id) => {
+      const { expected, originalActual: b, proposalActual: a } = row;
+      const originallyFailed = b !== null && b !== expected;
+      const paired = b !== null && a !== null;
+      return {
+        ...row,
+        id,
+        originallyFailed,
+        passed: (a ?? b) === expected,
+        stillFailing: paired && originallyFailed && a !== expected,
+        regressed: paired && !originallyFailed && a !== expected,
+        fixed: paired && originallyFailed && a === expected,
+        unchanged: paired && !originallyFailed && a === expected,
+      };
+    },
+  );
+}
 
 export function Checks({ s }: ChecksProps) {
   const [filter, setFilter] = useState<FilterTab>('all');
   const [sortAsc, setSortAsc] = useState(true);
   const [expandedRows, setExpandedRows] = useState<Record<number, boolean>>({});
 
-  // Compute check rows
-  const rows = useMemo(() => {
-    const baseline = s.baseline || [];
-    const after = s.after || [];
-    const maxLen = Math.max(baseline.length, after.length);
-
-    const result = [];
-    for (let i = 0; i < maxLen; i++) {
-      const b = baseline[i];
-      const a = after[i];
-
-      const input = b ? b.input : a ? a.input : i;
-      const expected = b ? b.expected : a ? a.expected : 0;
-      const originalActual = b ? b.actual : null;
-      const proposalActual = a ? a.actual : b ? b.actual : 0;
-
-      const originalPassed = originalActual !== null && originalActual === expected;
-      const proposalPassed = proposalActual === expected;
-
-      const originallyFailed = !originalPassed;
-      const stillFailing = !proposalPassed;
-      const fixed = originallyFailed && proposalPassed;
-
-      result.push({
-        id: i,
-        input,
-        expected,
-        originalActual,
-        proposalActual,
-        originalPassed,
-        proposalPassed,
-        originallyFailed,
-        stillFailing,
-        fixed,
-        regression: s.regression,
-      });
-    }
-    return result;
-  }, [s.baseline, s.after, s.regression]);
-
+  const rows = useMemo(() => comparisonRows(s), [s.baseline, s.after]);
   // Filter rows
   const filteredRows = useMemo(() => {
     return rows.filter((r) => {
       if (filter === 'originally_failed') return r.originallyFailed;
       if (filter === 'still_failing') return r.stillFailing;
+      if (filter === 'regressed') return r.regressed;
       if (filter === 'fixed') return r.fixed;
       return true;
     });
@@ -113,18 +101,29 @@ export function Checks({ s }: ChecksProps) {
           >
             Originally failed ({rows.filter((r) => r.originallyFailed).length})
           </button>
-          <button
-            className={`checks-btn ${filter === 'still_failing' ? 'active' : ''}`}
-            onClick={() => setFilter('still_failing')}
-          >
-            Still failing ({rows.filter((r) => r.stillFailing).length})
-          </button>
-          <button
-            className={`checks-btn ${filter === 'fixed' ? 'active' : ''}`}
-            onClick={() => setFilter('fixed')}
-          >
-            Fixed ({rows.filter((r) => r.fixed).length})
-          </button>
+          {s.after && (
+            <>
+              {' '}
+              <button
+                className={`checks-btn ${filter === 'still_failing' ? 'active' : ''}`}
+                onClick={() => setFilter('still_failing')}
+              >
+                Still failing ({rows.filter((r) => r.stillFailing).length})
+              </button>
+              <button
+                className={`checks-btn ${filter === 'fixed' ? 'active' : ''}`}
+                onClick={() => setFilter('fixed')}
+              >
+                Fixed ({rows.filter((r) => r.fixed).length})
+              </button>
+              <button
+                className={filter === 'regressed' ? 'checks-btn active' : 'checks-btn'}
+                onClick={() => setFilter('regressed')}
+              >
+                Regressed ({rows.filter((r) => r.regressed).length})
+              </button>
+            </>
+          )}
         </div>
 
         <div className="action-group">
@@ -182,10 +181,10 @@ export function Checks({ s }: ChecksProps) {
                         <code>{row.originalActual !== null ? row.originalActual : 'N/A'}</code>
                       </td>
                       <td>
-                        <code>{s.after ? row.proposalActual : '—'}</code>
+                        <code>{row.proposalActual ?? '—'}</code>
                       </td>
                       <td>
-                        {row.proposalPassed ? (
+                        {row.passed ? (
                           <span className="good">
                             <CheckCircle2 size={14} /> Pass
                           </span>
@@ -198,9 +197,10 @@ export function Checks({ s }: ChecksProps) {
                       <td>
                         {row.fixed && <span className="checks-chip fixed">Fixed</span>}
                         {row.stillFailing && <span className="checks-chip failing">Still failing</span>}
-                        {!row.originallyFailed && row.proposalPassed && (
-                          <span className="checks-chip passed">Passed</span>
-                        )}
+                        {row.regressed && <span className="bad">Regressed</span>}
+                        {row.proposalActual === null && 'Original only'}
+                        {row.originalActual === null && 'Proposal only'}
+                        {row.unchanged && <span className="checks-chip passed">Passed</span>}
                       </td>
                     </tr>
                     {isExpanded && (
@@ -211,8 +211,8 @@ export function Checks({ s }: ChecksProps) {
                               Input {row.input} · expected {row.expected}
                             </strong>
                             <p>
-                              Original {row.originalActual} · Proposal{' '}
-                              {s.after ? row.proposalActual : 'not measured'}
+                              Original {row.originalActual ?? 'not measured'} · Proposal{' '}
+                              {row.proposalActual ?? 'not measured'}
                             </p>
                           </div>
                         </td>
@@ -225,7 +225,7 @@ export function Checks({ s }: ChecksProps) {
           </tbody>
         </table>
       </div>
-      {s.regression && (
+      {s.regression && (s.regression.before || s.regression.after) && (
         <details>
           <summary>Regression test logs</summary>
           <h3>Original</h3>
