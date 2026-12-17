@@ -1,0 +1,11 @@
+/credentials
+.env*
+!.env.example
+*.pem
+*.key
+**/.tirion/
+/runs/*.private.*
+/node_modules
+/dist
+/coverage
+/.raisha/
