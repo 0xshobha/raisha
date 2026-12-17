@@ -204,15 +204,21 @@ export class Connections {
   async reply(feed: Bot, bound: string, text: string, audio: Buffer | undefined, current: () => boolean) {
     const raw = this.read(feed);
     if (digest(feed + raw) !== bound) throw Error('Account changed');
-    await sendReply(feed, chat.parse(JSON.parse(raw)), text, audio, (url, init) => {
-      if (!current() || this.read(feed) !== raw) throw Error('Replies disabled');
-      return this.send(url, init);
-    });
+    await sendReply(
+      feed,
+      chat.parse(JSON.parse(raw)),
+      text,
+      audio,
+      inboxTransport((url, init) => {
+        if (!current() || this.read(feed) !== raw) throw Error('Replies disabled');
+        return this.send(url, init);
+      }),
+    );
   }
   async notify(bound: string, count: number) {
     const raw = this.read('telegram');
     if (digest('telegram' + raw) !== bound) throw Error('Account changed');
-    return remind(chat.parse(JSON.parse(raw)), count, this.send);
+    return remind(chat.parse(JSON.parse(raw)), count, inboxTransport(this.send));
   }
   async verify(feed: Feed, signal: AbortSignal) {
     const send = inboxTransport(this.send, signal);

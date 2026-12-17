@@ -1,3 +1,4 @@
+import { InboxFault } from '../src/inbox-fault.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -306,4 +307,119 @@ test('Telegram applies the oldest valid action first and clears a partial briefi
   assert.doesNotMatch(responses[2], /More messages|Private/);
   assert.deepEqual(offsets, ['0', '2', '3', '103']);
   assert.equal(responses.length, 3);
+});
+
+test('a throttled DM persists its cooldown without repeating a POST or losing the imported task', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'reply-limit-'));
+  let now = 10000,
+    calls = 0,
+    posts = 0,
+    seq = 1;
+  const vault = new Connections(join(dir, 'vault'), async (input, init) => {
+    calls++;
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith('/getMe')) return Response.json({ ok: true, result: { id: 123, is_bot: true } });
+    if (path.endsWith('/getWebhookInfo')) return Response.json({ ok: true, result: { url: '' } });
+    if (path.endsWith('/getUpdates'))
+      return Response.json({
+        ok: true,
+        result: [
+          {
+            update_id: seq,
+            message: {
+              message_id: seq,
+              date: Math.floor(now / 1000),
+              chat: { id: 123, type: 'private' },
+              from: { id: 123, is_bot: false },
+              text: 'Task ' + seq,
+            },
+          },
+        ],
+      });
+    assert.equal(init?.method, 'POST');
+    posts++;
+    if (posts === 1)
+      return Response.json(
+        { parameters: { retry_after: 720 }, description: 'private-limit' },
+        { status: 429 },
+      );
+    return Response.json({ ok: true, result: { message_id: 42, chat: { id: 123, type: 'private' } } });
+  });
+  vault.connect('telegram', tg, '');
+  const open = () => new Agenda(dir, vault, undefined, () => now);
+  let app = open();
+  t.after(() => {
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const run = () => app.apply({ action: 'routine', job: 'telegram', op: 'run' });
+  await run();
+  await app.apply({ action: 'replies', feed: 'telegram', enable: true });
+  await app.apply({ action: 'routine', job: 'telegram', op: 'enable' });
+  seq++;
+  now += 1000;
+  await app.tick();
+  assert.equal(posts, 1);
+  assert.equal(app.view().jobs.telegram.retryAt, now + 720000);
+  assert.equal(app.view().jobs.telegram.failures, 0);
+  assert.match(app.view().jobs.telegram.replyStatus!, /unconfirmed/);
+  assert.doesNotMatch(JSON.stringify(app.view()), /private-limit/);
+  const before = calls;
+  app.close();
+  app = open();
+  now += 719999;
+  await assert.rejects(run(), { kind: 'temporary', retryMs: 1 });
+  assert.throws(() => app.startCheck('telegram'), { kind: 'temporary' });
+  await app.tick();
+  assert.equal(calls, before);
+  now++;
+  await app.tick();
+  assert.ok(calls > before);
+  assert.equal(posts, 1);
+  assert.equal(app.view().tasks.length, 2);
+  assert.equal(app.view().jobs.telegram.retryAt, undefined);
+  seq++;
+  now += 1000;
+  await run();
+  assert.equal(posts, 2);
+  assert.equal(app.view().jobs.telegram.replyStatus, 'DM reply confirmed');
+});
+
+test('late Slack limits respect opt-out and never delay a replacement account', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'reply-late-'));
+  const vault = new Connections(join(dir, 'vault'));
+  vault.connect('slack', sl, '');
+  let now = 12000;
+  const app = new Agenda(dir, vault, undefined, () => now);
+  t.after(() => {
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const read = () => app.apply({ action: 'routine', job: 'slack', op: 'run' });
+  const toggle = (enable: boolean) => app.apply({ action: 'replies', feed: 'slack', enable });
+  let seq = 0;
+  vault.poll = async () => ({
+    items: [{ id: String(++seq), text: 'Task', sent: now }],
+    bound: 'first',
+    cursor: '1',
+  });
+  await read();
+  for (const disconnect of [false, true]) {
+    await toggle(true);
+    const started = Promise.withResolvers<void>();
+    const response = Promise.withResolvers<void>();
+    vault.reply = () => {
+      started.resolve();
+      return response.promise;
+    };
+    const pending = read();
+    await started.promise;
+    if (disconnect) app.disconnect('slack');
+    else await toggle(false);
+    response.reject(new InboxFault('temporary', 60000));
+    await pending;
+    assert.equal(app.view().jobs.slack.retryAt, disconnect ? undefined : now + 60000);
+    assert.equal(app.view().jobs.slack.replyStatus, undefined);
+    now += 61000;
+  }
 });

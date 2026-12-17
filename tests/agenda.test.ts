@@ -1224,3 +1224,43 @@ test('Gmail older pages require pairing, preserve recent polling and never refet
   assert.deepEqual(subjects, ['a', 'b']);
   assert.equal((await send({ action: 'disconnect', feed: 'gmail' })).olderGmail, false);
 });
+
+test('an in-flight read cannot clear a reminder cooldown and only still-due alerts go out after restart', async () => {
+  const { create, bodies } = privateChat('alert-limit', async () =>
+    bodies.length === 1
+      ? new Response(null, { status: 429, headers: { 'Retry-After': '600' } })
+      : Response.json({ ok: true, result: { message_id: 99, chat: { id: 45, type: 'private' } } }),
+  );
+  const a = create();
+  await a.apply(job('telegram'));
+  await a.apply(alerts);
+  const pending = Promise.withResolvers<void>();
+  const poll = a.vault.poll.bind(a.vault);
+  a.vault.poll = async (...args) => {
+    await pending.promise;
+    return poll(...args);
+  };
+  const read = a.apply(job('telegram'));
+  await a.apply({ action: 'add', title: 'First', due: time });
+  await a.tick();
+  assert.equal(a.view().alerts.enabled, false);
+  assert.equal(a.view().jobs.telegram.retryAt, time + 600000);
+  pending.resolve();
+  await read;
+  assert.equal(a.view().jobs.telegram.retryAt, time + 600000);
+  await a.apply(alerts);
+  for (const title of ['Keep', 'Cancel']) await a.apply({ action: 'add', title, due: time + 1 });
+  time += 599999;
+  await a.tick();
+  assert.equal(bodies.length, 1);
+  const task = a.view().tasks.find((t) => t.title === 'Cancel')!;
+  await a.apply({ action: 'task', id: task.id, version: task.version, op: 'complete' });
+  a.close();
+  const b = create();
+  time++;
+  await b.tick();
+  await b.tick();
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(b.view().alerts.latest, { at: time, count: 1, receipt: '99' });
+  b.close();
+});

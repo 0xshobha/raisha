@@ -1,3 +1,4 @@
+import { InboxFault } from './inbox-fault.ts';
 import { validateChat, type ChatConfig } from './chat.ts';
 import { z } from 'zod';
 
@@ -52,7 +53,8 @@ export async function remind(cfg: ChatConfig, count: number, send: typeof fetch 
     }
 
     return String(parsed.result.message_id);
-  } catch {
+  } catch (error) {
+    if (error instanceof InboxFault && error.retryMs) throw error;
     throw Error('Failed to send reminder');
   }
 }

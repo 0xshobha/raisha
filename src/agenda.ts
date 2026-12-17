@@ -96,6 +96,12 @@ type State = {
   verifiedChat?: string;
   alertChat?: string;
 };
+// Reads, replies and reminders can overlap. A late response cannot shorten a live cooldown.
+function keepCooldown(job: Routine, at: number, retryMs = 0) {
+  const until = Math.max(job.retryAt ?? 0, at + retryMs);
+  if (until > at) job.retryAt = until;
+  else delete job.retryAt;
+}
 function importing(job: Routine, now: number) {
   const lease = job.lease;
   return !!lease && !lease.cancelled && !lease.checking && lease.until > now;
@@ -609,7 +615,7 @@ export class Agenda {
       const cancelled = j.lease.cancelled;
       delete j.lease;
       if (cancelled) return;
-      delete j.retryAt;
+      keepCooldown(j, at, error instanceof InboxFault ? error.retryMs : 0);
       delete j.check;
       if (older && error instanceof InboxFault && error.kind === 'page') {
         delete s.previous.gmail;
@@ -622,7 +628,6 @@ export class Agenda {
         if (!temporary) j.enabled = false;
         if (error.kind !== 'waiting') j.failures++;
         const delay = minute * Math.min(60, j.period * 2 ** Math.min(5, Math.max(0, j.failures - 1)));
-        if (error.retryMs > 0) j.retryAt = at + error.retryMs;
         j.next = at + Math.max(delay, error.retryMs);
         const detail = error.message;
         if (j.error !== detail) log(s, { kind, at, detail });
@@ -763,6 +768,12 @@ export class Agenda {
   }
   private async respond(feed: Bot, bound: string, id: string, reply: Reply) {
     const current = () => !this.stopped && this.state().jobs[feed].replyId === id;
+    const permitted = () => {
+      if (this.stopped) return false;
+      const job = this.state().jobs[feed];
+      return job.replyId === id && (job.retryAt ?? 0) <= this.clock();
+    };
+    let retryMs = 0;
     let status = unconfirmed;
     try {
       if (reply.checkSent !== undefined && current()) {
@@ -771,13 +782,18 @@ export class Agenda {
         reply.text = [result, reply.text].filter(Boolean).join('\n').slice(0, 1000);
       }
       const audio = reply.voice ? await synthesize(this.dir, reply.speech) : undefined;
-      await this.vault.reply(feed, bound, reply.text, audio, current);
+      await this.vault.reply(feed, bound, reply.text, audio, permitted);
       status = audio ? 'Voice briefing confirmed' : 'DM reply confirmed';
-    } catch {
-      if (feed === 'slack') status += ' Check chat:write and files:write.';
+    } catch (error) {
+      if (error instanceof InboxFault && error.retryMs) {
+        retryMs = error.retryMs;
+        status += ' Provider requested a wait.';
+      } else if (feed === 'slack') status += ' Check chat:write and files:write.';
     }
-    if (current())
+    if (!this.stopped)
       this.transaction((s) => {
+        if (s.previous[feed]?.bound !== bound) return;
+        keepCooldown(s.jobs[feed], this.clock(), retryMs);
         if (s.jobs[feed].replyId !== id) return;
         delete s.jobs[feed].replyId;
         s.jobs[feed].replyStatus = status;
@@ -813,7 +829,7 @@ export class Agenda {
       if (cancelled) return;
       const at = this.clock();
       j.check = { at, error: failure?.message };
-      if (failure?.retryMs) j.retryAt = at + failure.retryMs;
+      keepCooldown(j, at, failure?.retryMs);
     });
   }
   startImport(kind: Feed, older = false) {
@@ -849,6 +865,7 @@ export class Agenda {
     const batch = randomUUID();
     const { bound, count } = this.transaction((s) => {
       const bound = s.alertChat;
+      if (bound && (s.jobs.telegram.retryAt ?? 0) > now) return { bound, count: 0 };
       const insert = this.db.prepare('INSERT OR IGNORE INTO alerts(task,due,batch,at) VALUES(?,?,?,?)');
       let count = 0;
       for (const t of s.tasks.filter(due)) {
@@ -859,9 +876,14 @@ export class Agenda {
       return { bound, count };
     });
     if (!bound || !count) return;
-    const receipt = await this.vault.notify(bound, count).catch(() => null);
+    let retryMs = 0;
+    const receipt = await this.vault.notify(bound, count).catch((error) => {
+      if (error instanceof InboxFault) retryMs = error.retryMs;
+      return null;
+    });
     if (this.stopped) return;
     this.transaction((s) => {
+      if (s.previous.telegram?.bound === bound) keepCooldown(s.jobs.telegram, this.clock(), retryMs);
       if (receipt) this.db.prepare('UPDATE alerts SET receipt=? WHERE batch=?').run(receipt, batch);
       else if (s.alertChat === bound) delete s.alertChat;
       log(s, {
