@@ -926,6 +926,46 @@ details p {
 .page .panel h2 {
   margin: 8px 0;
 }
+.audit .split {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.audit-notice {
+  border-left: 3px solid var(--pending);
+  padding: 10px 14px;
+  margin: 14px 0;
+  background: #fffaee;
+  overflow-wrap: anywhere;
+}
+.audit-notice code {
+  font: 12px var(--mono);
+}
+.audit table {
+  font-variant-numeric: tabular-nums;
+}
+.audit caption {
+  text-align: left;
+  padding: 10px;
+  font-weight: 600;
+}
+.audit :is(td, th) {
+  overflow-wrap: normal;
+}
+.audit :is(td, th):nth-child(n + 3) {
+  text-align: right;
+}
+@media (max-width: 510px) {
+  .audit :is(td, th) {
+    padding: 8px 4px;
+    font-size: 12px;
+  }
+  .audit .tableWrap {
+    margin-inline: -6px;
+  }
+  .audit button {
+    min-height: 44px;
+  }
+}
 .audit progress {
   width: 100%;
   accent-color: var(--accent);

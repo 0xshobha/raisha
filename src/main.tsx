@@ -38,8 +38,9 @@ const getPage = () => location.hash.slice(1);
 const go = (to: string) => {
   location.hash = to;
 };
-export const stamp = (d: string) =>
+export const stamp = (d: string, timeZone?: string) =>
   new Date(d).toLocaleString('en-GB', {
+    timeZone,
     day: 'numeric',
     month: 'short',
     hour: '2-digit',
@@ -70,47 +71,68 @@ function AuditView({ d }: { d: Workspace }) {
       {d.audits.map((a) => (
         <article key={a.session} className="audit panel">
           <div className="split">
-            <strong>
-              {stamp(a.started)} · {a.status}
+            <strong aria-live="polite">
+              {stamp(a.started, 'Asia/Kolkata')} IST · {a.status}
             </strong>
-            <button onClick={() => go(a.id)}>
+            <button type="button" onClick={() => go(a.id)}>
               Open shift <ChevronRight />
             </button>
           </div>
           <h2>{a.tested.toLocaleString()} inputs checked</h2>
-          <progress value={a.passes} max="29" />
+          <progress aria-label="Completed audit batches" value={a.passes} max="29" />
           <p>
-            {a.passes} of 29 batches · {a.originalMisses} original failures · {a.candidateMisses} proposal
-            failures
+            {a.passes} of 29 batches · {a.originalMisses.toLocaleString()} original failures ·{' '}
+            {a.candidateMisses.toLocaleString()} proposal failures
           </p>
           <p>
-            Started {stamp(a.started)} · Last event {stamp(a.last)}. Each batch checks 300 new inputs.
+            Last event {stamp(a.last, 'Asia/Kolkata')} IST · {a.retries}{' '}
+            {a.retries === 1 ? 'model retry' : 'model retries'}. Each batch checks 300 new inputs.
           </p>
-          <div className="tableWrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Completed</th>
-                  <th>Seconds</th>
-                  <th>Original misses</th>
-                  <th>Patch misses</th>
-                </tr>
-              </thead>
-              <tbody>
-                {a.intervals.map((r) => (
-                  <tr key={r.from}>
-                    <td>{stamp(r.at)}</td>
-                    <td>
-                      {r.from}–{r.to}
-                    </td>
-                    <td>{r.original}</td>
-                    <td>{r.candidate}</td>
+          {a.status === 'interrupted' && (
+            <div className="audit-notice">
+              <strong>Partial results saved</strong>
+              <p>Only reviewed batches count. Start a fresh run with the same proposal.</p>
+              <code>pnpm shift watch {a.id}</code>
+            </div>
+          )}
+          {a.status === 'stalled' && (
+            <p className="audit-notice">
+              No updates for 20 minutes. Check whether the worker is still running before starting another
+              audit.
+            </p>
+          )}
+          {a.intervals.length > 0 ? (
+            <div className="tableWrap">
+              <table>
+                <caption>Missed cases per batch · Time in IST</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Time</th>
+                    <th scope="col">Input (s)</th>
+                    <th scope="col">Before</th>
+                    <th scope="col">After</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <button onClick={() => saveText(JSON.stringify(a, null, 2), a.session + '.json')}>
+                </thead>
+                <tbody>
+                  {a.intervals.map((r) => (
+                    <tr key={r.from}>
+                      <td>
+                        <time dateTime={r.at}>{stamp(r.at, 'Asia/Kolkata')}</time>
+                      </td>
+                      <td>
+                        {r.from}–{r.to}
+                      </td>
+                      <td>{r.original}</td>
+                      <td>{r.candidate}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p>No batch has finished review.</p>
+          )}
+          <button type="button" onClick={() => saveText(JSON.stringify(a, null, 2), a.session + '.json')}>
             <Download /> Export measurements
           </button>
         </article>
