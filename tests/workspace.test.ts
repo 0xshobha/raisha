@@ -2,12 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { chmodSync, readdirSync, mkdtempSync, writeFileSync, rmSync, appendFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  appendFileSync,
+} from 'node:fs';
 import { create, target } from '../src/assignment.ts';
 import { load, save, folder } from '../src/store.ts';
 import { work } from '../src/engine.ts';
 import { overview, editMeta } from '../src/workspace.ts';
-import { audits } from '../src/audit.ts';
+import { audits, auditDirectory } from '../src/audit.ts';
 import { belongs } from '../src/Activity.tsx';
 import { answer, report, csv } from '../src/evidence.ts';
 import { voice } from '../src/voice.ts';
@@ -210,4 +218,39 @@ test('a modified completed snapshot loses its measurements and recorded voice', 
   assert.equal(view.baseline, undefined);
   assert.equal(view.review, undefined);
   assert.throws(() => voice(s), /No completed briefing/);
+});
+
+test('custom workspaces discover only their own overnight audit records', () => {
+  const first = join(home, 'owner-a'),
+    second = join(home, 'owner-b');
+  const session = 'ab1234567890abcd';
+  const snapshot = {
+    event: 'start',
+    at: new Date().toISOString(),
+    session,
+    id: session,
+    intervalMs: 900000,
+    hash: 'a'.repeat(64),
+    digest: 'b'.repeat(64),
+    baseRevision: 'c'.repeat(40),
+    elapsedMs: 0,
+    pass: 0,
+  };
+  mkdirSync(join(first, 'runs'), { recursive: true });
+  writeFileSync(join(first, 'runs', session + '.jsonl'), JSON.stringify(snapshot) + '\n');
+  try {
+    process.env.RAISHA_HOME = first;
+    assert.equal(auditDirectory(), join(first, 'runs'));
+    assert.deepEqual(
+      audits().map((a) => a.session),
+      [session],
+    );
+    process.env.RAISHA_HOME = second;
+    assert.deepEqual(audits(), []);
+    delete process.env.RAISHA_HOME;
+    assert.equal(auditDirectory(), 'runs');
+    assert.equal(auditDirectory('.raisha'), 'runs');
+  } finally {
+    process.env.RAISHA_HOME = home;
+  }
 });

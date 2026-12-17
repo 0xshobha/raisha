@@ -6,6 +6,7 @@ import { load, folder, atomic, type Shift } from './store.ts';
 import { measure } from './probe.ts';
 import { runCrew } from './workflow.ts';
 import { patchDiff } from './repair.ts';
+import { auditDirectory } from './audit.ts';
 import { checkGate } from './gate.ts';
 
 const interval = 15 * 60_000;
@@ -78,8 +79,9 @@ export async function watch(id: string) {
   )
     throw new Error('Use a completed sample repair with a verified regression.');
   const session = randomBytes(8).toString('hex');
-  mkdirSync('runs', { recursive: true });
-  const file = join('runs', session + '.jsonl');
+  const runs = auditDirectory();
+  mkdirSync(runs, { recursive: true, mode: 0o700 });
+  const file = join(runs, session + '.jsonl');
   const start = Date.now(),
     clock = performance.now();
   const elapsed = () => Math.min(Date.now() - start, performance.now() - clock);

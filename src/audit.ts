@@ -59,7 +59,11 @@ interface LogRow {
   passes?: number;
 }
 
-export function audits(dir = 'runs', now = Date.now()): Audit[] {
+export function auditDirectory(home = process.env.RAISHA_HOME) {
+  if (!home || path.resolve(home) === path.resolve('.raisha')) return 'runs';
+  return path.join(home, 'runs');
+}
+export function audits(dir = auditDirectory(), now = Date.now()): Audit[] {
   if (!fs.existsSync(dir)) {
     return [];
   }
