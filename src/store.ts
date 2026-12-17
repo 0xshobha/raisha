@@ -10,6 +10,9 @@ export type Shift = {
   revision: string;
   source: string;
   digest: string;
+  invalid?: boolean;
+  title?: string;
+  issue?: string;
   question: string;
   mode: 'inspect' | 'repair' | 'local';
   state: 'queued' | 'running' | 'held' | 'failed' | 'cancelled' | 'review';

@@ -48,6 +48,13 @@ test('Slack rejects public channels, confirms private channel once and stores no
   assert.equal(await deliver(s.id, 'slack', send), '55.1');
   assert.equal(await deliver(s.id, 'slack', send), '55.1');
   assert.equal(calls, 1);
+  process.env.SLACK_CHANNEL_ID = 'D456';
+  await assert.rejects(deliver(s.id, 'slack', send), /Destination or briefing changed/);
+  process.env.SLACK_CHANNEL_ID = 'D123';
+  s.decision = 'New measurements';
+  save(s);
+  await assert.rejects(deliver(s.id, 'slack', send), /Destination or briefing changed/);
+  assert.equal(calls, 1);
   assert.doesNotMatch(readFileSync(join(folder(s.id), 'slack.json'), 'utf8'), /test-only/);
 });
 test('ambiguous delivery never replays the request', async () => {

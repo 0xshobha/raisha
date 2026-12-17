@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { lock, load, folder, atomic, record } from './store.ts';
 import { voice } from './voice.ts';
@@ -18,8 +19,14 @@ export async function deliver(
     const receiptFolder = folder(id);
     const receiptPath = `${receiptFolder}/${channel}.json`;
 
+    const recipient = channel === 'slack' ? process.env.SLACK_CHANNEL_ID : process.env.TELEGRAM_CHAT_ID;
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([channel, recipient, briefing(s)]))
+      .digest('hex');
     if (existsSync(receiptPath)) {
       const existingReceipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
+      if (existingReceipt?.fingerprint !== fingerprint)
+        throw new Error('Destination or briefing changed. Review the previous delivery first.');
       if (typeof existingReceipt?.messageId === 'string' && existingReceipt.messageId) {
         return existingReceipt.messageId;
       }
@@ -47,7 +54,7 @@ export async function deliver(
       form.append('voice', audioBlob, 'briefing.ogg');
       form.append('caption', `${s.id}\n\n${textBriefing}`);
 
-      atomic(receiptPath, { status: 'sending', at: new Date().toISOString(), channel });
+      atomic(receiptPath, { status: 'sending', at: new Date().toISOString(), channel, fingerprint });
 
       let response: Response;
       try {
@@ -79,7 +86,7 @@ export async function deliver(
       const messageId = data.result.message_id.toString();
       const timestamp = Date.now();
 
-      atomic(receiptPath, { messageId, timestamp, channel });
+      atomic(receiptPath, { messageId, timestamp, channel, fingerprint });
       record(s, 'delivery', channel);
       return messageId;
     } else if (channel === 'slack') {
@@ -99,7 +106,7 @@ export async function deliver(
         unfurl_links: false,
       };
 
-      atomic(receiptPath, { status: 'sending', at: new Date().toISOString(), channel });
+      atomic(receiptPath, { status: 'sending', at: new Date().toISOString(), channel, fingerprint });
 
       let response: Response;
       try {
@@ -133,7 +140,7 @@ export async function deliver(
       const messageId = data.ts;
       const timestamp = Date.now();
 
-      atomic(receiptPath, { messageId, timestamp, channel });
+      atomic(receiptPath, { messageId, timestamp, channel, fingerprint });
       record(s, 'delivery', channel);
       return messageId;
     } else {

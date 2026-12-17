@@ -1,3 +1,4 @@
+import { intact, available } from './integrity.ts';
 import { applyRestriction } from './permission.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -51,9 +52,7 @@ async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
     const candidateDir = path.join(dir, 'candidate');
     const checkpointPath = path.join(dir, 'checkpoint.json');
 
-    if (!fs.existsSync(originalDir)) {
-      throw new Error('Original folder does not exist');
-    }
+    if (!intact(s)) return holdDrift(s);
 
     if (!s.baseline) {
       s.baseline = measure(originalDir);
@@ -70,6 +69,18 @@ async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
     applyRestriction(s);
     if (s.mode === 'local') return decide(s);
 
+    if (
+      !s.patch &&
+      s.mode === 'repair' &&
+      s.baseline.some((r) => r.actual !== r.expected) &&
+      !available('tirion')
+    ) {
+      s.state = 'failed';
+      s.failure = 'Install Tirion and make it available on PATH before retrying this shift.';
+      s.decision = 'Tirion is unavailable';
+      record(s, 'failed', s.failure);
+      return s;
+    }
     const contractPath = path.join(originalDir, 'contract.md');
     const contractContent = fs.existsSync(contractPath) ? fs.readFileSync(contractPath, 'utf8') : '';
     const evidenceObj = {
@@ -161,7 +172,15 @@ async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
   }
 }
 
+function holdDrift(s: Shift): Shift {
+  s.state = 'held';
+  s.decision = 'Saved evidence changed. Start a new review.';
+  s.invalid = true;
+  record(s, 'integrity', s.decision);
+  return s;
+}
 function decide(s: Shift): Shift {
+  if (!intact(s)) return holdDrift(s);
   const misses = (s.after ?? s.baseline ?? []).filter((r) => r.actual !== r.expected).length;
   s.state = 'held';
   if (misses) s.decision = misses + ' contract checks still fail';

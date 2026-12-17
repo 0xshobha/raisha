@@ -9,6 +9,16 @@ import { folder, load, record, type Shift } from './store.ts';
 
 export const assignment = z
   .object({
+    title: z.string().trim().min(2).max(85).optional(),
+    issue: z
+      .string()
+      .url()
+      .max(250)
+      .refine((v) => {
+        const u = new URL(v);
+        return u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash;
+      })
+      .optional(),
     question: z.string().trim().min(5).max(600),
     mode: z.enum(['local', 'inspect', 'repair']),
     parent: z
@@ -27,6 +37,12 @@ function git(cwd: string, ...args: string[]) {
   }).trim();
 }
 
+export function digestOf(files: Map<string, Buffer>) {
+  const hash = createHash('sha256');
+  for (const [name, buf] of files) hash.update(JSON.stringify([name, buf.length])).update(buf);
+  return hash.digest('hex');
+}
+
 export function target() {
   const dir = realpathSync(resolve(process.env.RAISHA_TARGET || 'sample'));
   const files = filesAt(dir);
@@ -40,8 +56,6 @@ export function target() {
   const config = ConfigSchema.parse(JSON.parse(files.get('cases.json')?.toString() || '{}'));
   if (!files.has(config.source) || config.source.endsWith('.test.mjs'))
     throw new Error('Check the authorized source file.');
-  const hash = createHash('sha256');
-  for (const [name, buf] of files) hash.update(JSON.stringify([name, buf.length])).update(buf);
   let revision = '';
   try {
     if (!git(dir, 'status', '--porcelain', '--untracked-files=all', '--', '.')) {
@@ -51,7 +65,7 @@ export function target() {
   } catch {
     /* A standalone folder has no verifiable Git revision. */
   }
-  return { files, config, revision, digest: hash.digest('hex'), sample: dir === realpathSync('sample') };
+  return { files, config, revision, digest: digestOf(files), sample: dir === realpathSync('sample') };
 }
 
 export function create(input: unknown): Shift {
