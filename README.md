@@ -1,6 +1,6 @@
 # Raisha
 
-A release owner can leave one numerical bug with Raisha, come back to a tested diff and hear which decision still needs a human.
+Raisha keeps a personal agenda alongside a release review. Leave one numerical bug with the worker. In the morning, listen to the next three tasks, open the tested diff and decide whether to keep it.
 
 Try the included delivery sample. A client displays 1,800 minutes for a 30-minute trip. The original test checks zero, so it misses the bug. A second client has no documented unit. Raisha can propose a correction to the first file. It leaves the second one alone.
 
@@ -30,6 +30,46 @@ pnpm start
 ```
 
 Choose **Investigate** for an Omega review or **Propose a fix** for a local proposal. Both send the question, contract and measurements to the configured model. Tirion runs in a temporary Linux environment. Its project directory contains only the candidate copy, with an empty home and the included Google configuration. The provider needs network access. Tests run separately without a network. Provider usage may incur charges. Use only small, trusted, authorized inputs without secrets.
+
+## Plan your day
+
+In [Today](http://127.0.0.1:4173/#today), add a task with a due date or paste up to 100 titles as lines, a Markdown checklist or a JSON array. Completed boxes and duplicate open titles are skipped. The agenda holds 2,000 open tasks. Archive or complete work to make room. For recurring tasks, completing an occurrence advances it to the next future slot.
+
+**Listen to my day** reads a local English summary including up to three task titles. Due work comes first, then starred items, today's remaining deadlines and the oldest unscheduled work. **Save calendar** downloads the next occurrence of each dated open task as a 25-minute event with a five-minute alarm. The file contains task titles. It is a snapshot and won't update after import.
+
+The planning agent has no tools. **Plan my day** sends workload counts to Gemini through Omega. **Break down a goal** sends the goal you type and returns three to six proposed steps. Change or remove them before saving. Neither action passes the planner your inbox or task list. Model use can incur charges.
+
+## Keep the worker running
+
+The Node process checks for due work every ten seconds, even with the tab closed. [Routines](http://127.0.0.1:4173/#routines) starts with one local summary at 08:00 India time. Choose daily or Monday through Friday and save your own time. Scheduling the model plan, enabling the hourly contract check and enabling each inbox are separate decisions. The contract check pauses if its authorized input changes. A lost model step requires review before an immediate rerun.
+
+Use the [systemd user service](ops/raisha.service) on Linux for crash recovery and startup. Build first, then adapt its working directory and PATH for your checkout and Node 24. Stop any foreground server on the same port. Keep secrets out of the unit. It works without a model key.
+
+```sh
+systemd-analyze --user verify ops/raisha.service
+systemctl --user enable --now "$PWD/ops/raisha.service"
+systemctl --user is-active raisha.service
+curl --fail http://127.0.0.1:4173/api/health
+```
+
+The host, Linux environment and user service manager must stay running. Sleep or shutdown stops execution. An overdue local reminder appears on the next tick. The health endpoint reports worker heartbeat only. Use `systemctl --user disable --now raisha.service` to stop the service and remove its startup links.
+
+## Connect private sources
+
+Start the server with `RAISHA_VAULT` set to an absolute, owner-only directory outside the checkout. The example service uses `~/.local/state/raisha/connections`. Pair [Connections](http://127.0.0.1:4173/#connections) using the key in that directory's `pair` file. Keep it private. After first pairing, the personal agenda requires a session. It expires in 24 hours, at restart, on lock or when another browser pairs. The worker keeps running while locked. The release workspace stays accessible on loopback.
+
+| Source | Setup and import scope |
+| --- | --- |
+| Gmail | Enable Gmail API for a Google desktop OAuth client. Enter its ID, secret and expected address. Grant metadata access for that account. Raisha requests up to 12 recent starred subjects, skipping bodies and attachments. |
+| Telegram | Use a dedicated bot without a webhook or another polling client. Enter your numeric private chat ID and bot token. Polling consumes the update queue, including ignored updates. |
+| Discord | Enter the bot token, your user ID and its one-to-one DM channel ID. Read up to 50 messages per poll. |
+| Slack | Use an installed bot with `im:read` and `im:history`. Enter its token, your member ID and the DM channel ID. Start with 15 messages, then catch up one page per poll. |
+
+Try **Import now** before enabling recurring imports. These are limited recent views and can miss older messages. Only your own direct chat text becomes tasks. Text is limited to 280 characters. A saved credential alone does not verify access. Four consecutive sync failures pause that source. Disconnect removes its local credential and stops polling. Revoke provider access separately. Imported tasks remain.
+
+By default, reminders appear in the local agenda. To receive counts in Telegram, first import your own private message, then explicitly enable alerts. Only the count goes to that same chat. The worker records an attempt before sending. Check the chat if confirmation is missing. Raisha won't automatically resend that occurrence.
+
+The agenda database under `.raisha/personal` and the separate credential files rely on local file permissions. They are unencrypted. Use a trusted single-user host with disk protection. Keep these files, downloads and backups private. Do not expose this service through a public tunnel.
 
 ## What happens on a shift
 
@@ -108,7 +148,7 @@ The exact parent, changed paths, file modes, blob contents and patch hash must m
 
 ## Optional private delivery
 
-After explicit recipient approval, configure either `TELEGRAM_BOT_TOKEN` and positive `TELEGRAM_CHAT_ID`, or `SLACK_BOT_TOKEN` and a direct-message `SLACK_CHANNEL_ID`. Only the following explicit commands send anything.
+After explicit recipient approval, configure either `TELEGRAM_BOT_TOKEN` and positive `TELEGRAM_CHAT_ID`, or `SLACK_BOT_TOKEN` and a direct-message `SLACK_CHANNEL_ID`. The following commands send a release briefing, independently of personal reminder alerts.
 
 ```sh
 pnpm shift deliver <id> telegram --send
@@ -119,4 +159,4 @@ Telegram receives the recorded voice briefing and caption. Slack receives a text
 
 ## Credits
 
-Built by Shobha Vashishtha. [Tirion](https://www.tirioncode.com/) was the primary coding tool for the worker, gate checks, UI and adapters. Codex assisted with planning, integration, corrections, tests, documentation and review. [Future AGI Omega](https://github.com/future-agi/omega) coordinates two agents and a verification tool. Gemini powers the investigator and reviewer and was used with Tirion. FFmpeg and Flite synthesize local speech. Inter and JetBrains Mono are served locally through Fontsource under their respective Open Font Licenses. Lucide supplies the interface icons. This project is licensed under [MIT](LICENSE).
+Built by Shobha Vashishtha. [Tirion](https://www.tirioncode.com/) was the primary coding tool for the worker, gate checks, UI and adapters. Codex assisted with planning, integration, corrections, tests, documentation and review. [Future AGI Omega](https://github.com/future-agi/omega) coordinates the investigator and reviewer with a verification tool and runs the separate personal planner. Gemini powers the investigator and reviewer and was used with Tirion. FFmpeg and Flite synthesize local speech. Inter and JetBrains Mono are served locally through Fontsource under their respective Open Font Licenses. Lucide supplies the interface icons. This project is licensed under [MIT](LICENSE).

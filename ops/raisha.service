@@ -1,0 +1,18 @@
+[Unit]
+Description=Raisha personal agenda
+StartLimitIntervalSec=120
+StartLimitBurst=8
+
+[Service]
+Type=simple
+WorkingDirectory=%h/raisha
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PORT=4173
+Environment=RAISHA_VAULT=%h/.local/state/raisha/connections
+UMask=0077
+Restart=on-failure
+RestartSec=3
+ExecStart=/usr/bin/env node --import tsx src/server.ts
+
+[Install]
+WantedBy=default.target
