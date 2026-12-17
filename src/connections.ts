@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { type Feed, feeds } from './agenda-types.ts';
 import { atomic } from './store.ts';
 import { inboxTransport, InboxFault } from './inbox-fault.ts';
+import { sendReply, type Bot } from './dm.ts';
 import { remind } from './reminder.ts';
 import { findSlackDm, findTelegramOwner, readChat, validateChat, verifyChat } from './chat.ts';
 import { exchange, readGmail, verifyGmail, startGoogle, type Client } from './gmail.ts';
@@ -200,6 +201,14 @@ export class Connections {
     }
     if (this.status()[feed]) unlinkSync(this.file(feed));
   }
+  async reply(feed: Bot, bound: string, text: string, audio: Buffer | undefined, current: () => boolean) {
+    const raw = this.read(feed);
+    if (digest(feed + raw) !== bound) throw Error('Account changed');
+    await sendReply(feed, chat.parse(JSON.parse(raw)), text, audio, (url, init) => {
+      if (!current() || this.read(feed) !== raw) throw Error('Replies disabled');
+      return this.send(url, init);
+    });
+  }
   async notify(bound: string, count: number) {
     const raw = this.read('telegram');
     if (digest('telegram' + raw) !== bound) throw Error('Account changed');
@@ -242,9 +251,17 @@ export class Connections {
     return {
       cursor: result.cursor,
       bound,
-      items: result.items.map((m) => ({
+      items: result.items.map((m): { id: string; text: string; sent?: number } => ({
         id: digest(JSON.stringify([feed, scope, m.id])),
         text: m.text.trim().slice(0, 280),
+        sent:
+          feed === 'discord'
+            ? Number(BigInt(m.id) >> 22n) + 1420070400000
+            : feed === 'slack'
+              ? Number(m.id) * 1000
+              : 'sent' in m
+                ? Number(m.sent)
+                : 0,
       })),
     };
   }

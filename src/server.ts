@@ -265,6 +265,7 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: str
       action === 'verify' ||
       action === 'discoverSlack' ||
       action === 'alerts' ||
+      action === 'replies' ||
       action === 'connect' ||
       action === 'disconnect' ||
       action === 'lock') &&

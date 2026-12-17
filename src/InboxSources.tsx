@@ -363,8 +363,8 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
   return (
     <>
       <p>
-        Turn your starred mail and private messages into local tasks. Incoming text cannot run commands,
-        start a model or send a reply.
+        Turn your starred mail and private messages into local tasks. Replies are optional. Messages cannot
+        run code or start a model.
       </p>
       {!view.vault ? (
         <div className="pairing">
@@ -453,6 +453,17 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
                 Import status. {job.error}
               </p>
             )}
+            {configured && feed !== 'gmail' && view.paired && (
+              <>
+                {job.repliesSince && (
+                  <p>
+                    Replies on · Send !brief for task counts, !voice for audio or !help. New tasks get a
+                    confirmation in this DM. Counts cover only tasks tracked here.
+                  </p>
+                )}
+                {job.replyStatus && <p role="status">{job.replyStatus}</p>}
+              </>
+            )}
             {configured && feed === 'telegram' && view.paired && (
               <TelegramAlerts view={view} busy={busy} submit={submit} />
             )}
@@ -507,6 +518,15 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
                             : 'Stop import'
                           : 'Sync every ' + job.period + ' min'}
                     </button>
+                    {feed !== 'gmail' && job.finished && (
+                      <button
+                        type="button"
+                        disabled={busy || active}
+                        onClick={() => submit({ action: 'replies', feed, enable: !job.repliesSince })}
+                      >
+                        {job.repliesSince ? 'Stop DM replies' : 'Enable DM replies and voice'}
+                      </button>
+                    )}
                     <button type="button" disabled={busy} onClick={() => choose(feed)}>
                       Disconnect
                     </button>

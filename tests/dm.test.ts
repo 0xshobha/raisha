@@ -1,0 +1,141 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Agenda } from '../src/agenda.ts';
+import { Connections } from '../src/connections.ts';
+import { sendReply } from '../src/dm.ts';
+
+test('reply opt-in, voice, isolation and lost receipts survive restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'reply-'));
+  const vault = new Connections(join(dir, 'vault'));
+  vault.connect('telegram', { owner: '123', channel: '123', token: '123:example' }, '');
+  let app = new Agenda(dir, vault, undefined, () => 10876);
+  t.after(() => {
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let items = [{ id: '1', text: 'Private task', sent: 9000 }];
+  vault.poll = async () => ({ items, bound: 'one', cursor: '1' });
+  const sent: string[] = [];
+  let audioOk = false;
+  vault.reply = async (_feed, _bound, text, audio) => {
+    sent.push(text);
+    audioOk ||= audio?.subarray(0, 4).toString() === 'OggS';
+    if (sent.length === 2) throw Error('Lost response');
+  };
+  const enable = { action: 'replies', feed: 'telegram', enable: true };
+  const run = () => app.apply({ action: 'routine', job: 'telegram', op: 'run' });
+  await assert.rejects(app.apply(enable));
+  await run();
+  await app.apply(enable);
+  await app.apply({ action: 'add', title: 'Other source' });
+  items = [{ id: '2', text: '!voice', sent: 9500 }];
+  await run();
+  assert.equal(sent.length, 0);
+  items = [
+    { id: '3', text: '!voice', sent: 10000 },
+    { id: '4', text: 'Second task', sent: 11111 },
+  ];
+  await run();
+  assert.equal(audioOk, true);
+  assert.match(sent[0], /Saved 1 task.*2 open/);
+  assert.doesNotMatch(sent[0], /Private task|Second task|Other source/);
+  items = [{ id: '5', text: '!help', sent: 12000 }];
+  await run();
+  assert.match(sent[1], /!voice/);
+  assert.match(app.view().jobs.telegram.replyStatus!, /unconfirmed/);
+  app.close();
+  app = new Agenda(dir, vault, undefined, () => 13000);
+  await run();
+  assert.equal(app.view().tasks.length, 3);
+  assert.equal(sent.length, 2);
+  await app.apply({ ...enable, enable: false });
+  items = [{ id: '6', text: 'Silent', sent: 15000 }];
+  await run();
+  assert.equal(sent.length, 2);
+});
+const tg = { owner: '123', channel: '123', token: '123:example' };
+const dc = { owner: '123', channel: '456', token: 'samplebot' };
+const sl = { owner: 'U123', channel: 'D123', token: 'xoxb-example' };
+function queue(...data: unknown[]) {
+  const calls: RequestInit[] = [];
+  const send: typeof fetch = async (_url, init) => {
+    calls.push(init!);
+    return Response.json(data.shift());
+  };
+  return { send, calls };
+}
+test('Telegram voice requires a matching private receipt', async () => {
+  const q = queue(
+    { ok: true, result: { id: 123, is_bot: true } },
+    { ok: true, result: { url: '' } },
+    { ok: true, result: { message_id: 4, chat: { id: 124, type: 'private' }, voice: { file_id: 'x' } } },
+  );
+  await assert.rejects(sendReply('telegram', tg, 'Summary', Buffer.from('a'), q.send));
+  assert.ok((q.calls[2].body as FormData).get('voice') instanceof Blob);
+});
+test('Discord refuses group conversations before sending', async () => {
+  const q = queue({ bot: true }, { id: '456', type: 3, recipients: [{ id: '123' }] });
+  await assert.rejects(sendReply('discord', dc, 'Summary', undefined, q.send));
+  assert.equal(q.calls.length, 2);
+});
+test('Discord disables mentions and checks the audio attachment', async () => {
+  const q = queue(
+    { bot: true },
+    { id: '456', type: 1, recipients: [{ id: '123' }] },
+    { id: '12', channel_id: '456', attachments: [{ filename: 'briefing.ogg' }] },
+  );
+  await sendReply('discord', dc, 'Summary', Buffer.from('a'), q.send);
+  assert.deepEqual(
+    JSON.parse(String((q.calls[2].body as FormData).get('payload_json'))).allowed_mentions.parse,
+    [],
+  );
+});
+const slackBot = { ok: true, bot_id: 'B1' },
+  dm = { ok: true, channel: { id: 'D123', user: 'U123', is_im: true } };
+test('Slack audio upload uses no bot header and shares only to verified DM', async () => {
+  const q = queue(
+    slackBot,
+    dm,
+    { ok: true, upload_url: 'https://files.slack.com/upload/v1/example', file_id: 'F1' },
+    true,
+    { ok: true, files: [{ id: 'F1' }] },
+  );
+  await sendReply('slack', sl, 'Summary', Buffer.from('a'), q.send);
+  assert.deepEqual(q.calls[3].headers, {});
+  assert.equal((q.calls[4].body as URLSearchParams).get('channel_id'), 'D123');
+});
+test('Slack rejects other upload hosts and mismatched message receipts', async () => {
+  const q = queue(slackBot, dm, { ok: true, upload_url: 'https://example.org/upload/test', file_id: 'F1' });
+  await assert.rejects(sendReply('slack', sl, 'Summary', Buffer.from('a'), q.send));
+  assert.equal(q.calls.length, 3);
+  await assert.rejects(
+    sendReply(
+      'slack',
+      sl,
+      'Summary',
+      undefined,
+      queue(slackBot, dm, { ok: true, channel: 'D456', ts: '1' }).send,
+    ),
+  );
+});
+test('turning off replies while verifying the recipient prevents the POST', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'disable-'));
+  let enabled = true,
+    posts = 0;
+  const vault = new Connections(join(dir, 'vault'), async (url, init) => {
+    if (init?.method === 'POST') posts++;
+    if (String(url).endsWith('/users/@me')) return Response.json({ bot: true });
+    if (String(url).includes('/messages?')) return Response.json([]);
+    enabled = false;
+    return Response.json({ id: '456', type: 1, recipients: [{ id: '123' }] });
+  });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  vault.connect('discord', dc, '');
+  const { bound } = await vault.poll('discord');
+  enabled = true;
+  await assert.rejects(vault.reply('discord', bound, 'Summary', undefined, () => enabled));
+  assert.equal(posts, 0);
+});

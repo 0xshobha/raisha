@@ -19,6 +19,7 @@ import { Connections } from './connections.ts';
 import { plan, type Load } from './priority.ts';
 import { list } from './store.ts';
 import { spoken } from './focus.ts';
+import type { Bot, Reply } from './dm.ts';
 import { synthesize } from './voice.ts';
 import { canDecide, metadata } from './workspace.ts';
 import { target } from './assignment.ts';
@@ -42,6 +43,13 @@ export const command = z.discriminatedUnion('action', [
       job: z.enum(['brief', 'plan']),
       time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
       weekdays: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('replies'),
+      feed: z.enum(['telegram', 'discord', 'slack']),
+      enable: z.boolean(),
     })
     .strict(),
   z.object({ action: z.literal('alerts'), enable: z.boolean() }).strict(),
@@ -121,7 +129,7 @@ function append(s: State, t: Pick<Task, 'title' | 'source'>, now: number) {
 }
 function changeTask(
   s: State,
-  c: Exclude<z.infer<typeof command>, { action: 'routine' | 'alerts' | 'schedule' }>,
+  c: Exclude<z.infer<typeof command>, { action: 'routine' | 'alerts' | 'schedule' | 'replies' }>,
   now: number,
 ) {
   if (c.action === 'import') {
@@ -219,7 +227,7 @@ export class Agenda {
     closeSync(openSync(file, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600));
     this.db = new DatabaseSync(file);
     this.db.exec(
-      'PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS agenda(id INTEGER PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS alerts(task TEXT, due INTEGER, batch TEXT, at INTEGER, receipt TEXT, PRIMARY KEY(task,due)); CREATE INDEX IF NOT EXISTS alertBatch ON alerts(batch);',
+      'PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS agenda(id INTEGER PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS dmTasks(task TEXT PRIMARY KEY, bound TEXT); CREATE TABLE IF NOT EXISTS alerts(task TEXT, due INTEGER, batch TEXT, at INTEGER, receipt TEXT, PRIMARY KEY(task,due)); CREATE INDEX IF NOT EXISTS alertBatch ON alerts(batch);',
     );
     this.db.prepare('INSERT OR IGNORE INTO agenda VALUES (1,?)').run(JSON.stringify(initial(this.clock())));
   }
@@ -306,6 +314,18 @@ export class Agenda {
         j.next = nextDaily(now, j.schedule);
       });
     }
+    if (c.action === 'replies')
+      return this.transaction((s) => {
+        const j = s.jobs[c.feed];
+        if (c.enable) {
+          if (j.lease || !s.previous[c.feed] || !this.vault.status()[c.feed]) throw Error('Import first');
+          j.repliesSince ??= this.clock();
+        } else {
+          delete j.repliesSince;
+          delete j.replyStatus;
+          delete j.replyId;
+        }
+      });
     if (c.action === 'alerts') {
       return this.transaction((s) => {
         if (!c.enable) {
@@ -409,7 +429,7 @@ export class Agenda {
   }
   private settle(kind: Job, id: string, result?: Result, error?: unknown) {
     if (this.stopped) return;
-    this.transaction((s) => {
+    return this.transaction((s) => {
       const j = s.jobs[kind],
         at = this.clock();
       if (j.lease?.id !== id) return;
@@ -453,35 +473,115 @@ export class Agenda {
         log(s, { kind, at, detail: reason });
         return;
       }
-      let detail = result.detail;
-      if (result.batch) {
-        const { cursor, bound, items } = result.batch;
-        let count = 0;
-        const remember = this.db.prepare('INSERT OR IGNORE INTO seen VALUES (?)');
-        for (const item of items) {
-          if (item.text && remember.run(item.id).changes) {
-            append(s, { source: kind as Feed, title: item.text }, at);
-            count++;
-          }
-        }
-        checkCapacity(s, 0);
-        if (kind === 'telegram') {
-          if (s.verifiedChat !== bound) {
-            delete s.alertChat;
-            delete s.verifiedChat;
-          }
-          if (items.some((m) => m.text)) s.verifiedChat = bound;
-        }
-        s.previous[kind as Feed] = { cursor, bound };
-        detail = count + ' new ' + (count === 1 ? 'task' : 'tasks');
-      }
+      const { detail, reply } = result.batch
+        ? this.saveBatch(s, kind as Feed, result.batch, at, id)
+        : { detail: result.detail, reply: undefined };
       j.result = detail;
       j.finished = at;
       j.failures = 0;
       delete j.error;
       j.next = j.period === 1440 ? nextDaily(at, j.schedule) : at + j.period * minute;
       log(s, { kind, at, detail });
+      return reply;
     });
+  }
+  private chatSummary(
+    s: State,
+    bound: string,
+    at: number,
+    count: number,
+    voice: boolean,
+    help: boolean,
+  ): Reply {
+    const ids = new Set(
+      this.db
+        .prepare('SELECT task FROM dmTasks WHERE bound=?')
+        .all(bound)
+        .map((r) => r.task),
+    );
+    const open = s.tasks.filter((t) => ids.has(t.id) && !t.archived && !t.completed);
+    const due = open.filter((t) => t.due !== null && t.due <= at).length;
+    const stars = open.filter((t) => t.starred).length;
+    const saved = count ? 'Saved ' + count + (count === 1 ? ' task. ' : ' tasks. ') : '';
+    const summary =
+      'Since tracking began in this chat, ' +
+      open.length +
+      ' open, ' +
+      due +
+      ' due now, ' +
+      stars +
+      ' starred.';
+    return {
+      voice,
+      text: saved + summary + (help ? ' Send a task, !brief for counts or !voice for audio.' : ''),
+    };
+  }
+  private saveBatch(s: State, kind: Feed, batch: NonNullable<Result['batch']>, at: number, id: string) {
+    const j = s.jobs[kind];
+    const { cursor, bound, items } = batch;
+    let count = 0;
+    if (s.previous[kind]?.bound !== bound) {
+      delete j.repliesSince;
+      delete j.replyId;
+      delete j.replyStatus;
+    }
+    // Telegram timestamps have whole-second precision. Match its clock for explicit commands.
+    const start = j.repliesSince ?? Infinity;
+    const commandStart = kind === 'telegram' ? Math.floor(start / 1000) * 1000 : start;
+    let voice = false,
+      help = false,
+      requested = false;
+    const link = this.db.prepare('INSERT INTO dmTasks VALUES (?,?)');
+    const remember = this.db.prepare('INSERT OR IGNORE INTO seen VALUES (?)');
+    for (const item of items) {
+      if (item.text && remember.run(item.id).changes) {
+        const cmd = item.text.toLowerCase();
+        const command = ['!voice', '!brief', '!help'].includes(cmd);
+        if ((item.sent ?? 0) >= (command ? commandStart : start)) {
+          requested = true;
+          voice ||= cmd === '!voice';
+          help ||= cmd === '!help';
+        }
+        if (j.repliesSince && command) continue;
+        const task = append(s, { source: kind, title: item.text }, at);
+        if (kind !== 'gmail') link.run(task.id, bound);
+        count++;
+      }
+    }
+    checkCapacity(s, 0);
+    if (requested) {
+      j.replyId = id;
+      j.replyStatus = 'Reply pending confirmation';
+    }
+    if (kind === 'telegram') {
+      if (s.verifiedChat !== bound) {
+        delete s.alertChat;
+        delete s.verifiedChat;
+      }
+      if (items.some((m) => m.text)) s.verifiedChat = bound;
+    }
+    s.previous[kind] = { cursor, bound };
+    const detail = count + ' new ' + (count === 1 ? 'task' : 'tasks');
+
+    return { detail, reply: requested ? this.chatSummary(s, bound, at, count, voice, help) : undefined };
+  }
+  private async respond(feed: Bot, bound: string, id: string, reply: Reply) {
+    const current = () => !this.stopped && this.state().jobs[feed].replyId === id;
+    let status = 'Reply unconfirmed. Check your DM. No automatic resend.';
+    try {
+      const audio = reply.voice ? await synthesize(this.dir, reply.text) : undefined;
+      await this.vault.reply(feed, bound, reply.text, audio, current);
+      status = audio ? 'Voice briefing confirmed' : 'DM reply confirmed';
+    } catch {
+      if (feed === 'slack') status += ' Check chat:write and files:write.';
+    }
+    if (current())
+      this.transaction((s) => {
+        if (s.jobs[feed].replyId !== id) return;
+        delete s.jobs[feed].replyId;
+        s.jobs[feed].replyStatus = status;
+        log(s, { kind: feed, at: this.clock(), detail: status });
+      });
   }
   startCheck(kind: Feed) {
     if (!this.vault.status()[kind]) throw Error('Connect first');
@@ -530,7 +630,8 @@ export class Agenda {
     this.active.set(claimed.id, controller);
     try {
       const result = await this.execute(kind, claimed.s, controller.signal);
-      this.settle(kind, claimed.id, result);
+      const reply = this.settle(kind, claimed.id, result);
+      if (reply && result.batch) await this.respond(kind as Bot, result.batch.bound, claimed.id, reply);
     } catch (error) {
       this.settle(kind, claimed.id, undefined, error);
     } finally {

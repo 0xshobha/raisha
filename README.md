@@ -71,6 +71,10 @@ Use **Test connection** to check access without importing tasks. Gmail checks th
 
 These are limited recent views and can miss older messages. Only your own direct chat text becomes tasks. Text is limited to 280 characters. A saved credential alone does not verify access. Imports run in the background. Pause to stop the current read and its schedule. A network outage or rate limit triggers a delayed retry for scheduled imports. A provider's retry window also applies to manual imports, up to 24 hours. Access and configuration errors pause the source immediately. Four other consecutive failures also pause it. Disconnect removes its local credential and stops polling. Revoke provider access separately. Imported tasks remain.
 
+After a successful import, choose **Enable DM replies and voice** for each bot you want to hear from. Slack also needs `chat:write` and `files:write`. Send a task for a confirmation, `!brief` for a summary, `!voice` for an Ogg Opus briefing or `!help` for usage. Telegram shows a voice note. Discord and Slack receive audio files. These are fixed commands. Other messages become tasks.
+
+The worker replies once per batch on the next import. It counts open, due and starred tasks linked to that same connection since tracking began. Older unlinked tasks and task titles stay out of replies. Audio is synthesized locally. Check Connections for delivery status. A lost response or restart after saving an import can leave delivery unconfirmed. Raisha skips automatic resends. Send a new command to request another briefing. **Stop DM replies** leaves imports on.
+
 By default, reminders appear in the local agenda. To receive counts in Telegram, first import your own private message, then explicitly enable alerts. Only the count goes to that same chat. The worker records an attempt before sending. Check the chat if confirmation is missing. Raisha won't automatically resend that occurrence.
 
 The agenda database under `.raisha/personal` and the separate credential files rely on local file permissions. They are unencrypted. Use a trusted single-user host with disk protection. Keep these files, downloads and backups private. Do not expose this service through a public tunnel.
@@ -159,7 +163,7 @@ pnpm shift deliver <id> telegram --send
 pnpm shift deliver <id> slack --send
 ```
 
-Telegram receives the recorded voice briefing and caption. Slack receives a text report. Both include the shift ID. A delivery intent is saved before transmission. Repeated commands return the confirmed receipt or require manual reconciliation if the result is uncertain. Receipts bind the original recipient and report. A changed recipient or report requires separate review. The tests exercise simulated provider responses. Live delivery and inbound chat are unverified.
+Telegram receives the recorded voice briefing and caption. Slack receives a text report. Both include the shift ID. A delivery intent is saved before transmission. Repeated commands return the confirmed receipt or require manual reconciliation if the result is uncertain. Receipts bind the original recipient and report. A changed recipient or report requires separate review. The tests exercise simulated provider responses. Release delivery is separate from the private agenda replies above.
 
 ## Credits
 

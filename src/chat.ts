@@ -8,6 +8,7 @@ const TelegramUpdateSchema = z.object({
       update_id: z.number().int().nonnegative().safe(),
       message: z
         .object({
+          date: z.number().optional(),
           message_id: z.number().int().positive().safe(),
           chat: z.object({
             id: z.number(),
@@ -86,7 +87,7 @@ const SlackHistorySchema = z.object({
 });
 
 export type ChatConfig = { token: string; owner: string; channel: string };
-type Batch = { items: { id: string; text: string }[]; cursor: string };
+type Batch = { items: { id: string; text: string; sent?: number }[]; cursor: string };
 export function validateChat(kind: 'telegram' | 'slack' | 'discord', cfg: ChatConfig) {
   validateToken(kind, cfg.token);
   if (kind === 'slack') {
@@ -288,7 +289,11 @@ export async function readChat(
         m.text &&
         isTelegramTask(m.text)
       )
-        items.push({ id: String(id), text: m.text });
+        items.push({
+          id: String(id),
+          text: m.text,
+          ...(m.date && !m.forward_origin ? { sent: m.date * 1000 } : {}),
+        });
     }
     // A first poll must prove the configured owner before acknowledging updates.
     if (!cursor && !items.length) throw new InboxFault(list.result.length === 100 ? 'backlog' : 'waiting');
