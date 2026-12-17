@@ -68,6 +68,8 @@ const SlackInfoSchema = z.object({
 });
 
 const SlackHistorySchema = z.object({
+  has_more: z.boolean().optional(),
+  response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
   ok: z.literal(true),
   messages: z.array(
     z.object({
@@ -169,23 +171,39 @@ export async function readChat(
     }
     return { items, cursor: newest ? String(newest) : cursor };
   }
+  return readSlack(cfg, cursor, read);
+}
+
+// Keep a stable timestamp window across polls. A Slack cursor can expire during backoff.
+async function readSlack(
+  { token, channel, owner }: ChatConfig,
+  cursor: string,
+  read: (url: string, authorization: string) => Promise<unknown>,
+): Promise<Batch> {
   const api = 'https://slack.com/api/conversations.';
   const auth = 'Bearer ' + token;
   const { channel: dm } = SlackInfoSchema.parse(await read(api + 'info?channel=' + channel, auth));
   if (!dm.is_im || dm.id !== channel || dm.user !== owner) throw Error('Unexpected Slack DM');
-  const history = SlackHistorySchema.parse(
-    await read(
-      api + 'history?limit=15&channel=' + channel + (cursor ? '&oldest=' + encodeURIComponent(cursor) : ''),
-      auth,
-    ),
-  );
+  const [oldest, high, before] = cursor.split('|');
+  const query = new URLSearchParams({ limit: '15', channel });
+  if (oldest) query.set('oldest', oldest);
+  if (before) query.set('latest', before);
+  const history = SlackHistorySchema.parse(await read(api + 'history?' + query, auth));
   const stamp = (ts: string) => BigInt(ts.replace('.', '') || 0);
-  let newest = cursor;
+  let newest = high || oldest || '0.000000',
+    minimum = before;
+  const items: Batch['items'] = [];
   for (const m of history.messages) {
-    if (stamp(m.ts) <= stamp(cursor)) continue;
+    if (stamp(m.ts) <= stamp(oldest) || (before && stamp(m.ts) >= stamp(before))) continue;
     if (stamp(m.ts) > stamp(newest)) newest = m.ts;
+    if (!minimum || stamp(m.ts) < stamp(minimum)) minimum = m.ts;
     if (m.user === owner && !m.bot_id && !m.subtype && m.type === 'message' && m.text?.trim())
       items.push({ id: m.ts, text: m.text });
+  }
+  // Start with only the most recent page on first connection.
+  if (oldest && (history.has_more || history.response_metadata?.next_cursor)) {
+    if (!minimum || minimum === before) throw Error('Slack pagination stalled');
+    return { items, cursor: [oldest, newest, minimum].join('|') };
   }
   return { items, cursor: newest };
 }

@@ -32,7 +32,14 @@ const google = z
 const grant = google.extend({ refresh: z.string().min(1) });
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const key = () => randomBytes(32).toString('base64url');
-type Pending = { client: Client; verifier: string; state: string; redirect: string; until: number };
+type Pending = {
+  used?: boolean;
+  client: Client;
+  verifier: string;
+  state: string;
+  redirect: string;
+  until: number;
+};
 
 export class Connections {
   private pending?: Pending;
@@ -75,9 +82,14 @@ export class Connections {
     return readFileSync(file, 'utf8').trim();
   }
   pair(value: string) {
-    const a = Buffer.from(this.read('pair')),
-      b = Buffer.from(value.trim());
+    const stored = this.read('pair'),
+      entered = value.trim();
+    const valid = /^[\w-]{43}$/;
+    if (!valid.test(stored) || !valid.test(entered)) return false;
+    const a = Buffer.from(stored),
+      b = Buffer.from(entered);
     if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+    this.pending = undefined;
     this.session = key();
     this.expires = Date.now() + 86400000;
     return this.session;
@@ -116,18 +128,26 @@ export class Connections {
     const p = this.pending;
     if (
       !p ||
-      p.until < Date.now() ||
+      p.used ||
+      p.until <= Date.now() ||
       p.redirect !== url.origin + url.pathname ||
       url.searchParams.get('state') !== p.state
     )
       throw Error('Expired connection');
-    this.pending = undefined;
+    p.used = true;
     const code = url.searchParams.get('code');
     if (!code || code.length > 4096) throw Error('Consent required');
     const session = this.session;
     const refresh = await exchange(p.client, p.redirect, p.verifier, code, this.send);
-    if (!session || session !== this.session || this.status().gmail || this.pending)
+    if (
+      !session ||
+      session !== this.session ||
+      this.status().gmail ||
+      this.pending !== p ||
+      Date.now() >= Math.min(p.until, this.expires)
+    )
       throw Error('Connection interrupted');
+    this.pending = undefined;
     atomic(this.file('gmail'), { ...p.client, refresh });
   }
   disconnect(feed: Feed) {

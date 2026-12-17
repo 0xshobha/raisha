@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startGoogle, exchange, readGmail } from '../src/gmail.ts';
@@ -178,4 +178,50 @@ test('India weekdays, missed intervals and checklist import', () => {
   assert.deepEqual(parseList('- [x] Done\n- [ ] Read\n* Read\n2. Next'), ['Read', 'Next']);
   assert.throws(() => parseList('["good",false]'));
   assert.throws(() => parseList('["bad",]'));
+});
+
+test('invalid local keys and a revoked in-flight Google connection fail closed', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'raisha-pair-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const gate = Promise.withResolvers<void>();
+  const { send } = queue(googleGrant, me);
+  const vault = new Connections(dir, async (...args) => {
+    await gate.promise;
+    return send(...args);
+  });
+  const file = join(dir, 'pair');
+  const valid = readFileSync(file, 'utf8');
+  for (const bad of ['', 'short', 'a'.repeat(42)]) {
+    writeFileSync(file, bad);
+    assert.equal(vault.pair(bad), false);
+  }
+  writeFileSync(file, valid);
+  assert.ok(vault.pair(valid));
+  const url = new URL(vault.connect('gmail', client, new URL(redirect).origin)!);
+  const callback = new URL(redirect + '?code=test');
+  callback.searchParams.set('state', url.searchParams.get('state')!);
+  const completing = vault.finish(callback);
+  await assert.rejects(vault.finish(callback));
+  vault.disconnect('gmail');
+  gate.resolve();
+  await assert.rejects(completing, /interrupted/);
+  assert.equal(vault.status().gmail, false);
+});
+test('Slack imports a burst over successive polls before advancing its timestamp', async () => {
+  const cfg = { token: 'test-only', owner: 'U99', channel: 'D42' };
+  const info = { ok: true, channel: { id: cfg.channel, user: cfg.owner, is_im: true } };
+  const messages = (...times: number[]) =>
+    times.map((t) => ({ ts: t + '.000000', type: 'message', user: cfg.owner, text: 'Task ' + t }));
+  const first = { ok: true, messages: messages(19, 16), has_more: true };
+  const { send, calls } = queue(info, first, info, { ok: true, messages: messages(14, 12) }, info, first);
+  const a = await readChat('slack', cfg, '10.000000', send);
+  const b = await readChat('slack', cfg, a.cursor, send);
+  assert.equal(new URL(calls[3].url).searchParams.get('oldest'), '10.000000');
+  assert.equal(new URL(calls[3].url).searchParams.get('latest'), '16.000000');
+  assert.deepEqual(
+    [...a.items, ...b.items].map((m) => m.text),
+    ['Task 19', 'Task 16', 'Task 14', 'Task 12'],
+  );
+  assert.equal(b.cursor, '19.000000');
+  assert.equal((await readChat('slack', cfg, '', send)).cursor, '19.000000');
 });
