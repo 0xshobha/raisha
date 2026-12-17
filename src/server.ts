@@ -230,6 +230,13 @@ const pair = z.object({ action: z.literal('pair'), key: z.string().max(120) }).s
 const connect = z
   .object({ action: z.literal('connect'), feed: z.enum(feeds), config: z.unknown() })
   .strict();
+const discover = z
+  .object({
+    action: z.literal('discoverSlack'),
+    token: z.string().trim().min(8).max(500),
+    owner: z.string().trim().max(30).optional(),
+  })
+  .strict();
 const sync = z.object({ action: z.enum(['sync', 'verify']), feed: z.enum(feeds) }).strict();
 const disconnect = z.object({ action: z.literal('disconnect'), feed: z.enum(feeds) }).strict();
 async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: string) {
@@ -256,6 +263,7 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: str
     (app.needsPair() ||
       action === 'sync' ||
       action === 'verify' ||
+      action === 'discoverSlack' ||
       action === 'alerts' ||
       action === 'connect' ||
       action === 'disconnect' ||
@@ -275,6 +283,13 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: str
         'Content-Length': audio.length,
       });
       return res.end(audio);
+    }
+    if (action === 'discoverSlack') {
+      const input = discover.safeParse(body);
+      if (!input.success) throw new InboxFault('bot');
+      const found = await vault.findSlack(input.data.token, input.data.owner);
+      if (!vault.authorized(req.headers.cookie)) return sendError(res, 401, 'Unlock personal data.');
+      return sendJson(res, 200, { found });
     }
     if (action === 'connect') {
       const { feed, config } = connect.parse(body);

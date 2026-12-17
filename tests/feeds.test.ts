@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startGoogle, exchange, readGmail, verifyGmail } from '../src/gmail.ts';
 import { inboxTransport, InboxFault } from '../src/inbox-fault.ts';
-import { readChat, verifyChat, findTelegramOwner } from '../src/chat.ts';
+import { readChat, verifyChat, findSlackDm, findTelegramOwner } from '../src/chat.ts';
 import { Connections } from '../src/connections.ts';
 import { parseList, advance, morning } from '../src/pace.ts';
 
@@ -449,4 +449,41 @@ test('a saved desktop client survives restart, checks mailbox on renewal and for
   b.connect('gmail', { ...client, remember: true }, origin);
   b.disconnect('gmail');
   assert.equal(b.desktopSaved, false);
+});
+
+test('Slack discovery only suggests a unique, direct and independently checked conversation', async () => {
+  const auth = { ok: true, bot_id: 'B42' };
+  const channel = { id: 'D77', is_im: true, user: 'U43' };
+  const list = { ok: true, channels: [channel] };
+  const token = 'xoxb-test-only';
+  const good = queue(auth, list, { ok: true, channel });
+  assert.deepEqual(await findSlackDm(token, good.send), { owner: 'U43', channel: 'D77' });
+  assert.equal(new URL(good.calls[1].url).searchParams.get('types'), 'im');
+  assert.ok(good.calls.every((r) => !r.url.includes('history') && !r.url.includes(token)));
+  for (const [values, kind] of [
+    [[], 'nochat'],
+    [[channel, channel], 'ambiguous'],
+    [[{ ...channel, is_ext_shared: true }], 'recipient'],
+    [[{ ...channel, is_im: false }], 'recipient'],
+  ] as const)
+    await assert.rejects(findSlackDm(token, queue(auth, { ok: true, channels: values }).send), { kind });
+  await assert.rejects(
+    findSlackDm(token, queue(auth, { ...list, response_metadata: { next_cursor: 'page' } }).send),
+    { kind: 'ambiguous' },
+  );
+  await assert.rejects(
+    findSlackDm(token, queue(auth, list, { ok: true, channel: { ...channel, user: 'U44' } }).send),
+    { kind: 'recipient' },
+  );
+});
+
+test('Slack discovery narrows multiple DMs only when the known member is an exact match', async () => {
+  const auth = { ok: true, bot_id: 'B72' };
+  const channel = { id: 'D77', user: 'U412', is_im: true };
+  const list = { ok: true, channels: [{ ...channel, id: 'D18', user: 'U41' }, channel] };
+  const token = 'xoxb-test-only';
+  const send = () => queue(auth, list, { ok: true, channel }).send;
+  assert.deepEqual(await findSlackDm(token, send(), 'U412'), { channel: 'D77', owner: 'U412' });
+  await assert.rejects(findSlackDm(token, send(), 'U413'), { kind: 'nochat' });
+  await assert.rejects(findSlackDm(token, send(), 'U41'), { kind: 'recipient' });
 });

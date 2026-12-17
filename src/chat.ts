@@ -90,7 +90,6 @@ type Batch = { items: { id: string; text: string }[]; cursor: string };
 export function validateChat(kind: 'telegram' | 'slack' | 'discord', cfg: ChatConfig) {
   validateToken(kind, cfg.token);
   if (kind === 'slack') {
-    if (!cfg.token.startsWith('xoxb-')) throw new InboxFault('bot');
     if (!/^D[A-Z0-9]{2,29}$/.test(cfg.channel) || !/^[UW][A-Z0-9]{2,29}$/.test(cfg.owner))
       throw Error('Invalid Slack DM');
   } else if (!/^[1-9][0-9]{0,21}$/.test(cfg.owner) || !/^[1-9][0-9]{0,21}$/.test(cfg.channel))
@@ -101,6 +100,7 @@ export function validateChat(kind: 'telegram' | 'slack' | 'discord', cfg: ChatCo
 
 type Chat = 'telegram' | 'discord' | 'slack';
 function validateToken(kind: Chat, token: string) {
+  if (kind === 'slack' && !token.startsWith('xoxb-')) throw new InboxFault('bot');
   if (!/^[A-Za-z0-9_:.=-]{8,500}$/.test(token) || (kind === 'telegram' && !/^\d+:[\w-]+$/.test(token)))
     throw new InboxFault('bot');
 }
@@ -148,13 +148,45 @@ async function discordDm({ channel, owner, token }: ChatConfig, read: Reader) {
     throw new InboxFault('recipient');
   return base;
 }
+async function slackBot(token: string, read: Reader) {
+  const auth = z
+    .object({ ok: z.literal(true), bot_id: z.string().min(1) })
+    .safeParse(await read(slackApi + 'auth.test', 'Bearer ' + token));
+  if (!auth.success) throw new InboxFault('bot');
+}
+export async function findSlackDm(token: string, send: typeof fetch = fetch, owner?: string) {
+  if (owner && !/^[UW][A-Z0-9]{2,29}$/.test(owner)) throw new InboxFault('recipient');
+  validateToken('slack', token);
+  const read = reader('slack', send);
+  await slackBot(token, read);
+  const list = z
+    .object({
+      ok: z.literal(true),
+      channels: z.array(
+        z.object({
+          id: z.string(),
+          is_im: z.boolean(),
+          user: z.string(),
+          is_ext_shared: z.boolean().optional(),
+          is_user_deleted: z.boolean().optional(),
+        }),
+      ),
+      response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
+    })
+    .parse(await read(slackApi + 'conversations.list?types=im&limit=100', 'Bearer ' + token));
+  const matching = owner ? list.channels.filter((dm) => dm.user === owner) : list.channels;
+  if (list.response_metadata?.next_cursor || matching.length > 1) throw new InboxFault('ambiguous');
+  const [dm] = matching;
+  if (!dm) throw new InboxFault('nochat');
+  if (!dm.is_im || dm.is_ext_shared || dm.is_user_deleted) throw new InboxFault('recipient');
+  const cfg = { token, owner: dm.user, channel: dm.id };
+  validateChat('slack', cfg);
+  await slackDm(cfg, read, false);
+  return { owner: cfg.owner, channel: cfg.channel };
+}
+
 async function slackDm({ channel, owner, token }: ChatConfig, read: Reader, checkBot: boolean) {
-  if (checkBot) {
-    const auth = z
-      .object({ ok: z.literal(true), bot_id: z.string().min(1) })
-      .safeParse(await read(slackApi + 'auth.test', 'Bearer ' + token));
-    if (!auth.success) throw new InboxFault('bot');
-  }
+  if (checkBot) await slackBot(token, read);
   const { channel: dm } = SlackInfoSchema.parse(
     await read(slackApi + 'conversations.info?channel=' + channel, 'Bearer ' + token),
   );

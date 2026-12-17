@@ -1,6 +1,7 @@
 import type { Interval } from './pace.ts';
 
 export const feeds = ['gmail', 'telegram', 'discord', 'slack'] as const;
+export type SlackMatch = { owner: string; channel: string };
 export type Feed = (typeof feeds)[number];
 export type Job = Feed | 'brief' | 'check' | 'plan';
 export type Task = {

@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import { Cloud, Mail, MessagesSquare, Send, Hash, KeyRound } from 'lucide-react';
 import { parseDesktop, parsePair } from './source-files.ts';
-import { feeds, names, type Feed, type AgendaView } from './agenda-types.ts';
+import { feeds, names, type SlackMatch, type Feed, type AgendaView } from './agenda-types.ts';
 
-type Submit = (action: object) => Promise<boolean>;
+type Submit = (
+  action: object,
+  reading?: boolean,
+  onMatch?: (match: SlackMatch) => void,
+) => Promise<boolean>;
 export function Unlock({ submit, busy }: { submit: Submit; busy: boolean }) {
   const [manual, toggle] = useState(false);
   const [error, fail] = useState('');
@@ -128,6 +132,7 @@ function Settings({
   const [manual, toggle] = useState(false);
   const [error, fail] = useState('');
   const [portal, href, help] = setup[feed];
+  const [match, found] = useState<SlackMatch>();
   const [phrase] = useState(() =>
     feed === 'telegram' ? 'raisha-' + crypto.randomUUID().replaceAll('-', '') : '',
   );
@@ -218,6 +223,39 @@ function Settings({
         </>
       ) : (
         <>
+          {feed === 'slack' && (
+            <>
+              <label>
+                Bot user OAuth token (xoxb-)
+                <input
+                  type="password"
+                  name="token"
+                  required
+                  autoComplete="off"
+                  onChange={() => found(undefined)}
+                />
+              </label>
+              <button
+                type="button"
+                className="outlined"
+                disabled={busy}
+                onClick={async (e) => {
+                  const data = new FormData(e.currentTarget.form!);
+                  const token = data.get('token'),
+                    owner = data.get('owner');
+                  found(undefined);
+                  await submit({ action: 'discoverSlack', token, owner }, false, found);
+                }}
+              >
+                Find my Slack DM
+              </button>
+              <p role="status">
+                {match
+                  ? 'One DM found. Check that both IDs are yours before saving.'
+                  : 'Enter your member ID to narrow the search. Leave it blank for a bot with just one DM. This check skips message history.'}
+              </p>
+            </>
+          )}
           {feed === 'telegram' && !manual ? (
             <div className="bot-phrase">
               <p>
@@ -229,7 +267,13 @@ function Settings({
           ) : (
             <label>
               {ownerLabel}
-              <input name="owner" required autoComplete="off" />
+              <input
+                key={match?.owner}
+                defaultValue={match?.owner}
+                name="owner"
+                required
+                autoComplete="off"
+              />
             </label>
           )}
           {feed === 'telegram' && (
@@ -240,13 +284,21 @@ function Settings({
           {feed !== 'telegram' && (
             <label>
               Direct message channel ID
-              <input name="channel" autoComplete="off" required />
+              <input
+                key={match?.channel}
+                defaultValue={match?.channel}
+                name="channel"
+                autoComplete="off"
+                required
+              />
             </label>
           )}
-          <label>
-            {feed === 'slack' ? 'Bot user OAuth token (xoxb-)' : 'Bot token'}
-            <input type="password" name="token" required autoComplete="off" />
-          </label>
+          {feed !== 'slack' && (
+            <label>
+              Bot token
+              <input type="password" name="token" required autoComplete="off" />
+            </label>
+          )}
         </>
       )}
       <p>

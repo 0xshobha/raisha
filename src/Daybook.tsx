@@ -17,7 +17,7 @@ import {
   CloudOff,
 } from 'lucide-react';
 import type { Workspace } from './workspace.ts';
-import { names, type AgendaView, type Task } from './agenda-types.ts';
+import { names, type SlackMatch, type AgendaView, type Task } from './agenda-types.ts';
 import { calendar } from './calendar.ts';
 import { focus } from './focus.ts';
 import Player from './Player.tsx';
@@ -473,7 +473,7 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
   const [missingVault, setMissingVault] = useState(false);
   const active = useRef(false);
   const version = useRef(0);
-  async function submit(body: object, reading = false) {
+  async function submit(body: object, reading = false, onMatch?: (match: SlackMatch) => void) {
     if (active.current) return false;
     const request = ++version.current;
     if (!reading) {
@@ -497,6 +497,11 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
         return false;
       }
       if (!response.ok) throw Error(data.error || 'Could not update the agenda.');
+      if (onMatch) {
+        if (!data.found) throw Error('Could not identify a private conversation.');
+        onMatch(data.found);
+        return true;
+      }
       if (data.url) {
         location.assign(data.url);
         return true;

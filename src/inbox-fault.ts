@@ -9,6 +9,9 @@ const messages = {
     'The first 100 Telegram updates have no task from this account. Use a new dedicated bot. No updates were acknowledged.',
   recipient: 'The selected DM does not match your account. Check the member and channel IDs.',
   bot: 'Use the token from a dedicated bot account.',
+  ambiguous:
+    'Several conversations are possible. Enter your member ID and search again, or fill both IDs manually.',
+  nochat: 'No Slack DM found. Open Raisha in Slack, send it a task and try again.',
   scopes: 'Reinstall the Slack bot with im:read and im:history, then reconnect.',
   mailbox: 'Sign in to the same mailbox you entered in Raisha.',
   saved: 'Resume the saved Google sign-in or remove that client first.',

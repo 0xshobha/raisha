@@ -766,3 +766,23 @@ test('a protected agenda still requires its original vault after restart', async
   assert.equal(res.code, 401);
   assert.deepEqual(JSON.parse(res.body), { locked: true, missingVault: true });
 });
+
+test('Slack discovery is paired, ephemeral and reveals no credentials', async (t) => {
+  const channel = { id: 'D77', is_im: true, user: 'U43' };
+  const data = [
+    { ok: true, bot_id: 'B42' },
+    { ok: true, channels: [channel] },
+    { ok: true, channel },
+  ];
+  t.mock.method(globalThis, 'fetch', async () => Response.json(data.shift()));
+  const { post, dir } = await webAgenda(t, 'discover-slack');
+  const ask = { action: 'discoverSlack', token: 'xoxb-test-only' };
+  assert.equal((await post(ask)).code, 401);
+  const { cookie } = await post({ action: 'pair', key: readFileSync(join(dir, 'pair'), 'utf8') });
+  const res = await post(ask, cookie);
+  assert.equal(res.code, 200);
+  assert.deepEqual(JSON.parse(res.body), { found: { owner: channel.user, channel: channel.id } });
+  const state = await post({ action: 'read' }, cookie);
+  assert.equal(JSON.parse(state.body).connected.slack, false);
+  assert.doesNotMatch(state.body, /xoxb-|U43|D77/);
+});
