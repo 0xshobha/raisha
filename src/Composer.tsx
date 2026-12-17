@@ -26,7 +26,6 @@ export function Composer({
   const [sampleLoaded, setSampleLoaded] = useState(false);
   const [showContract, setShowContract] = useState(false);
 
-  // If data.sample is true and sample isn't loaded yet, initialize question
   React.useEffect(() => {
     if (data.sample && !sampleLoaded && !parent) {
       setQuestion(
@@ -37,7 +36,6 @@ export function Composer({
     }
   }, [data.sample, sampleLoaded, parent]);
 
-  // Validation
   const trimmedQuestion = question.trim();
   const validQuestion = trimmedQuestion.length >= 5 && trimmedQuestion.length <= 600;
 
@@ -53,7 +51,6 @@ export function Composer({
       !trimmedIssue.includes('?') &&
       !trimmedIssue.includes('#'));
 
-  // Target changed from parent digest check if parent exists
   const targetChanged = parent ? parent.digest !== data.digest : false;
 
   const hasActiveWorkers = data.active && data.active.length > 0;
@@ -94,8 +91,14 @@ export function Composer({
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="Describe the task for this shift (5 to 600 characters)..."
           disabled={busy}
+          aria-invalid={question.length > 0 && !validQuestion}
+          aria-describedby="composer-question-hint"
         />
-        <div className="hint">{question.length} / 600</div>
+        <div id="composer-question-hint" className="hint">
+          {question.length > 0 && !validQuestion
+            ? 'Question is too short (minimum 5 characters).'
+            : `${question.length} / 600`}
+        </div>
       </div>
 
       <div className="field">
@@ -108,7 +111,12 @@ export function Composer({
           placeholder="A short name for this shift"
           maxLength={85}
           disabled={busy}
+          aria-invalid={!validTitle}
+          aria-describedby="composer-title-hint"
         />
+        <div id="composer-title-hint" className="hint">
+          {!validTitle ? 'Optional title is too short (minimum 2 characters).' : ''}
+        </div>
       </div>
 
       <div className="field">
@@ -118,6 +126,8 @@ export function Composer({
           type="url"
           value={issue}
           onChange={(e) => setIssue(e.target.value)}
+          aria-invalid={!validIssue}
+          aria-describedby={!validIssue ? 'issue-hint' : undefined}
           placeholder="https://github.com/owner/project/issues/123"
           maxLength={250}
           disabled={busy}
@@ -125,13 +135,16 @@ export function Composer({
       </div>
 
       {!validIssue && (
-        <div className="error">Use an HTTPS link without credentials, query or fragment.</div>
+        <div id="issue-hint" className="error">
+          Use an HTTPS link without credentials, query or fragment.
+        </div>
       )}
       <div className="field">
-        <label>Permission</label>
-        <div className="modes">
+        <span id="modes-label">Permission</span>
+        <div className="modes" role="group" aria-labelledby="modes-label">
           <button
             type="button"
+            aria-pressed={mode === 'local'}
             className={mode === 'local' ? 'selected' : ''}
             onClick={() => setMode('local')}
             disabled={busy}
@@ -140,6 +153,7 @@ export function Composer({
           </button>
           <button
             type="button"
+            aria-pressed={mode === 'inspect'}
             className={mode === 'inspect' ? 'selected' : ''}
             onClick={() => setMode('inspect')}
             disabled={!data.model || busy}
@@ -149,6 +163,7 @@ export function Composer({
           </button>
           <button
             type="button"
+            aria-pressed={mode === 'repair'}
             className={mode === 'repair' ? 'selected' : ''}
             onClick={() => setMode('repair')}
             disabled={!data.model || !data.tirion || busy}
@@ -203,7 +218,7 @@ export function Composer({
       {data.error && <div className="error">{data.error}</div>}
 
       <button type="submit" className="primary" disabled={disabled}>
-        {busy ? 'Starting Shift...' : 'Start shift'}
+        {busy ? 'Starting shift…' : 'Start shift'}
       </button>
     </form>
   );

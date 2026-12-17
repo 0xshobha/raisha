@@ -1,3 +1,5 @@
+import { reviewHeadline } from '../src/Brief.tsx';
+import type { Shift } from '../src/store.ts';
 import { standalone } from '../src/portable.ts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -72,4 +74,27 @@ test('the offline report does not interpret user data as HTML or JavaScript', (t
   assert.ok(html.includes("connect-src 'none'"));
   assert.deepEqual(JSON.parse(html.split('id="raisha-record">')[1].split('</script>')[0]), data);
   assert.ok(html.includes('const example="$&"'));
+});
+
+test('one corrected example cannot conceal a residual failure or red analysis', () => {
+  const s: Shift = {
+    id: 'f'.repeat(16),
+    digest: 'hash',
+    revision: 'b'.repeat(40),
+    source: 'estimate.mjs',
+    question: 'Review',
+    state: 'held',
+    mode: 'repair',
+    createdAt: '',
+    updatedAt: '',
+    events: [],
+    patch: 'proposed',
+    review: 'model interpretation',
+    decision: '1 contract check still fails',
+  };
+  assert.equal(reviewHeadline(s, false, true), s.decision);
+  assert.match(reviewHeadline(s, true, true), /pending/i);
+  s.candidateGate = { revision: 'c'.repeat(40), branch: 'patch', state: 'failed', reason: 'Rejected' };
+  assert.match(reviewHeadline(s, true, true), /hold/i);
+  assert.doesNotMatch(reviewHeadline({ ...s, invalid: true }, true, true), /ready/i);
 });

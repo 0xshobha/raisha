@@ -53,6 +53,16 @@ type Props = {
   update?: (action: string, body?: object, message?: string) => Promise<boolean>;
   go?: (path: string) => void;
 };
+export function reviewHeadline(s: Shift, checksPassed: boolean, correctedExample: boolean) {
+  if (s.invalid) return 'Saved evidence changed';
+  if (s.candidateGate?.state === 'failed') return 'SonarQube flagged this patch. Keep it on hold.';
+  if (s.patch && checksPassed && correctedExample && s.review && ['held', 'review'].includes(s.state)) {
+    return s.candidateGate?.state === 'passed'
+      ? '30 minutes for 1,800 seconds. Ready for review.'
+      : '30 minutes instead of 1,800. Cloud review pending.';
+  }
+  return s.decision || 'Reviewing the recorded measurements';
+}
 export default function Brief({ s, m, d, name, busy, update, go, audio }: Props) {
   const [tab, view] = useState<(typeof tabs)[number]>('overview');
   const [note, write] = useState('');
@@ -74,7 +84,13 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
   const passed = (after.length ? after : before).filter((b) => b.actual === b.expected).length;
   const resumes = s.events.filter((e) => e.step === 'resume').length;
   const patchCount = s.events.filter((e) => e.step === 'patch').length;
-  const checkOK = !!s.regression?.green && s.regression.red && after.length > 0 && passed === after.length;
+  const checkOK =
+    !!s.regression?.green &&
+    s.regression.red &&
+    after.length > 0 &&
+    passed === after.length &&
+    after.length === before.length &&
+    before.every((row, i) => after[i].input === row.input && after[i].expected === row.expected);
   const gate = s.patch ? s.candidateGate : s.gate;
   const gateOK = !s.invalid && gate?.state === 'passed';
   const audit = d?.audits.find((a) => a.id === s.id);
@@ -94,11 +110,11 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
             : s.state === 'review'
               ? 'Ready for review'
               : s.state;
-  const readout = s.invalid
-    ? 'Saved evidence changed'
-    : sample && changed && highlighted?.input === 1800 && changed.actual === 30
-      ? 'The patch displays 30 minutes for 1,800 seconds.'
-      : s.decision || 'Reviewing the recorded measurements';
+  const readout = reviewHeadline(
+    s,
+    checkOK,
+    sample && highlighted?.input === 1800 && changed?.actual === 30,
+  );
   const send = (question: string) => {
     ask(question);
     reply(answer(s, question));
@@ -109,7 +125,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
       detail: before.length
         ? `${fail.length} of ${before.length} cases failed`
         : 'Waiting for measurements',
-      ok: !!before.length,
+      ok: before.length > 0 && fail.length === 0,
     },
     {
       title: s.patch ? 'Regression test' : 'Scope',
@@ -459,6 +475,12 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                 <summary>Gate details</summary>
                 <p>Base · {s.gate?.reason}</p>
                 <p>Proposal · {s.candidateGate?.reason ?? 'No analysis linked to this patch.'}</p>
+                {gate?.analysisId && (
+                  <p>
+                    Analysis <code>{gate.analysisId}</code>
+                  </p>
+                )}
+                {gate?.checkedAt && <p>Checked {time(gate.checkedAt)}</p>}
                 <code>{s.hash}</code>
               </details>
             )}

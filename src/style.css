@@ -943,9 +943,20 @@ details p {
 .composer {
   gap: 20px;
 }
-.field > label {
+.field > label,
+#modes-label {
   font-size: 13px;
   font-weight: 600;
+}
+.field .hint:empty {
+  display: none;
+}
+.field [aria-invalid='true'] {
+  border-color: #ad3623;
+}
+.field [aria-invalid='true'] + .hint {
+  color: #9d3426;
+  justify-self: start;
 }
 .field .hint {
   justify-self: end;

@@ -157,6 +157,23 @@ function App() {
   const [error, fail] = useState('');
   const [notice, say] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
+  const navTrigger = useRef<HTMLButtonElement>(null);
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 1030px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1030px)');
+    function resize() {
+      setNarrow(mq.matches);
+      open(false);
+    }
+    mq.addEventListener('change', resize);
+    return () => mq.removeEventListener('change', resize);
+  }, []);
+  useEffect(() => {
+    if (!drawer || !narrow) return;
+    searchRef.current?.focus();
+    const trigger = navTrigger.current;
+    return () => trigger?.focus();
+  }, [drawer, narrow]);
   const request = useRef(0);
   async function refresh() {
     const n = ++request.current;
@@ -188,7 +205,7 @@ function App() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        open(true);
+        open(window.matchMedia('(max-width: 1030px)').matches);
         requestAnimationFrame(() => searchRef.current?.focus());
       }
       if (
@@ -280,7 +297,7 @@ function App() {
   return (
     <div className={'shell' + (drawer ? ' open' : '')}>
       {drawer && <button className="veil" onClick={() => open(false)} aria-label="Close sidebar" />}
-      <aside>
+      <aside id="shift-navigation" aria-label="Shift navigation">
         <header>
           <div className="brand">
             <span>
@@ -390,9 +407,16 @@ function App() {
           </div>
         </footer>
       </aside>
-      <div className="work">
+      <div className="work" inert={narrow && drawer}>
         <header className="topbar">
-          <button className="mobile" aria-label="Navigation" onClick={() => open(true)}>
+          <button
+            ref={navTrigger}
+            aria-controls="shift-navigation"
+            aria-expanded={drawer}
+            className="mobile"
+            aria-label="Navigation"
+            onClick={() => open(true)}
+          >
             <PanelLeft />
           </button>
           <span className="smallBrand">Raisha</span>
@@ -451,7 +475,7 @@ function App() {
               </button>
             </>
           )}
-          <button title="Refresh" onClick={() => refresh()}>
+          <button title="Refresh" aria-label="Refresh" onClick={() => refresh()}>
             <RefreshCw />
           </button>
         </header>
