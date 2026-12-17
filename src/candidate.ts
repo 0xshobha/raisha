@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import type { Shift } from './store.ts';
 import { folder, load, record, lock } from './store.ts';
 import { checkGate } from './gate.ts';
-import { patchDiff } from './repair.ts';
+import { intact } from './integrity.ts';
+import { ConfigSchema } from './probe.ts';
 
 export function matchesCandidate(s: Shift, sha: string, git: (...args: string[]) => Buffer): boolean {
   if (!/^[0-9a-f]{40}$/.test(sha) || !/^[0-9a-f]{40}$/.test(s.revision)) {
@@ -13,14 +14,15 @@ export function matchesCandidate(s: Shift, sha: string, git: (...args: string[])
   }
 
   if (
-    s.hash !==
-      createHash('sha256')
-        .update(s.patch ?? '')
-        .digest('hex') ||
+    !s.hash ||
+    !s.patch ||
+    s.invalid ||
+    !intact(s) ||
     s.source !== 'estimate.mjs' ||
     s.sample !== true ||
     !s.regression?.red ||
     !s.regression.green ||
+    !s.baseline ||
     !s.after ||
     s.after.length === 0 ||
     !s.after.every((r) => r.actual === r.expected)
@@ -65,27 +67,38 @@ export function matchesCandidate(s: Shift, sha: string, git: (...args: string[])
       }
     }
 
-    const originalDir = join(folder(s.id), 'original');
-    if (patchDiff(candidateDir, originalDir, s.source, 'regression.test.mjs') !== s.patch) {
-      return false;
-    }
-
-    return true;
+    const contract = ConfigSchema.parse(
+      JSON.parse(readFileSync(join(folder(s.id), 'original', 'cases.json'), 'utf8')),
+    );
+    const readings = [s.baseline, s.after];
+    return readings.every(
+      (rows) =>
+        rows.length === contract.cases.length &&
+        contract.cases.every(
+          (item, i) => item.input === rows[i]?.input && item.expected === rows[i]?.expected,
+        ),
+    );
   } catch {
     return false;
   }
 }
 
-export async function verifyCandidate(id: string, sha: string, branch: string): Promise<Shift> {
+function readGit(...args: string[]): Buffer {
+  return execFileSync('git', args, {
+    timeout: 5000,
+    env: { PATH: process.env.PATH, GIT_NO_REPLACE_OBJECTS: '1' },
+  });
+}
+export async function verifyCandidate(
+  id: string,
+  sha: string,
+  branch: string,
+  gitFn = readGit,
+  check = checkGate,
+): Promise<Shift> {
   const release = lock(id);
   try {
     const s = load(id);
-    const gitFn = (...args: string[]): Buffer => {
-      return execFileSync('git', args, {
-        timeout: 5000,
-        env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' },
-      });
-    };
 
     if (
       !['review', 'held'].includes(s.state) ||
@@ -96,7 +109,16 @@ export async function verifyCandidate(id: string, sha: string, branch: string): 
       throw new Error('Candidate verification failed');
     }
 
-    const gate = await checkGate(process.env.SONAR_PROJECT_KEY, sha, branch);
+    const gate = await check(process.env.SONAR_PROJECT_KEY, sha, branch);
+    if (!isDeepStrictEqual(load(id), s)) throw new Error('Shift changed during analysis.');
+    if (!matchesCandidate(s, sha, gitFn)) {
+      s.invalid = true;
+      s.state = 'held';
+      delete s.candidateGate;
+      s.decision = 'Evidence changed during cloud review. Start a new review.';
+      record(s, 'integrity', s.decision);
+      return s;
+    }
     s.candidateGate = { ...gate, revision: sha, branch };
 
     if (gate.state === 'passed') {

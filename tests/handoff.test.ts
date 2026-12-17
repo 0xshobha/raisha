@@ -9,7 +9,7 @@ import { folder, save } from '../src/store.ts';
 import { create } from '../src/assignment.ts';
 import { deliver } from '../src/delivery.ts';
 import { briefing } from '../src/briefing.ts';
-import { matchesCandidate } from '../src/candidate.ts';
+import { matchesCandidate, verifyCandidate } from '../src/candidate.ts';
 import { patchDiff } from '../src/repair.ts';
 import { measure, regression } from '../src/probe.ts';
 
@@ -84,7 +84,7 @@ test('Telegram prepares an actual Ogg recording, checks recipient on simulated r
   };
   await assert.rejects(deliver(s.id, 'telegram', reply), /validation/);
 });
-test('accepts only a direct child with exactly the reviewed change and test', () => {
+test('accepts only a direct child with exactly the reviewed change and test', async () => {
   const s = held();
   const base = join(folder(s.id), 'original'),
     dir = join(folder(s.id), 'candidate');
@@ -121,6 +121,12 @@ test('accepts only a direct child with exactly the reviewed change and test', ()
     }
   };
   assert.equal(matchesCandidate(s, sha, git), true);
+  assert.equal(matchesCandidate({ ...s, invalid: true }, sha, git), false);
+  assert.equal(matchesCandidate({ ...s, after: s.after.slice(1) }, sha, git), false);
+  assert.equal(
+    matchesCandidate({ ...s, baseline: s.baseline?.slice(1), after: s.after.slice(1) }, sha, git),
+    false,
+  );
   assert.equal(matchesCandidate(s, s.revision, git), false);
   assert.equal(
     matchesCandidate(s, sha, (...args) => (args[0] === 'cat-file' ? Buffer.from('wrong') : git(...args))),
@@ -130,4 +136,12 @@ test('accepts only a direct child with exactly the reviewed change and test', ()
     matchesCandidate(s, sha, (...args) => (args[0] === 'diff' ? Buffer.from('extra') : git(...args))),
     false,
   );
+  save(s);
+  const checked = await verifyCandidate(s.id, sha, 'owner/patch', git, async () => {
+    for (const root of [base, dir]) writeFileSync(join(root, 'contract.md'), 'Changed while waiting');
+    return { state: 'passed', reason: 'Controlled test response' };
+  });
+  assert.equal(checked.state, 'held');
+  assert.equal(checked.invalid, true);
+  assert.equal(checked.candidateGate, undefined);
 });
