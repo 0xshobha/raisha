@@ -237,12 +237,18 @@ export async function gmailPage(
 
     const headers = msgParsed.payload?.headers || [];
     const subjectHeader = headers.find((h) => h.name.toLowerCase() === 'subject');
-    const text = subjectHeader?.value || '(No subject)';
+    const text = subjectHeader?.value?.trim() || '(No subject)';
 
     results.push({ id: msgId, text });
   }
 
-  return { items: results, cursor };
+  // Include known IDs in the fingerprint. Repeated polls skip their metadata.
+  const recentDigest = page
+    ? undefined
+    : createHash('sha256')
+        .update(JSON.stringify(messages.map((m) => m.id)))
+        .digest('hex');
+  return { items: results, cursor, recentDigest };
 }
 
 async function verifyProfileEmail(accessToken: string, expectedEmail: string, send: typeof fetch) {

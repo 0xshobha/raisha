@@ -652,3 +652,104 @@ test('full Telegram and Discord pages preserve numeric order and flag possible r
   assert.equal(page.more, true);
   assert.equal(page.cursor, messages[49].id);
 });
+
+test('Gmail resumes a stable older page but restarts paging when a burst displaces recent stars', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'stars-window-'));
+  const { Agenda } = await import('../src/agenda.ts');
+  let now = Date.parse('2026-12-18T08:00:00+05:30');
+  let generation = 'old';
+  let throttle = false;
+  const requests: string[] = [],
+    subjects: string[] = [];
+  const initial = Array.from({ length: 30 }, (_, i) => 'old-' + i);
+  const added = Array.from({ length: 15 }, (_, i) => 'new-' + i);
+  const vault = new Connections(join(dir, 'vault'), async (input) => {
+    const { pathname, searchParams } = new URL(String(input));
+    if (pathname.endsWith('/token')) return Response.json(googleGrant);
+    if (pathname.endsWith('/profile')) return Response.json(me);
+    if (pathname.endsWith('/messages')) {
+      assert.equal(searchParams.get('maxResults'), '12');
+      assert.equal(searchParams.get('labelIds'), 'STARRED');
+      const page = searchParams.get('pageToken') ?? generation + ':0';
+      requests.push(page);
+      if (throttle) return new Response(null, { status: 429, headers: { 'Retry-After': '120' } });
+      const [window, offset] = page.split(':');
+      const start = Number(offset);
+      const ids = window === 'old' ? initial : [...added, ...initial];
+      const messages = ids.slice(start, start + 12).map((id) => ({ id, threadId: id }));
+      return Response.json({
+        messages,
+        nextPageToken: start + 12 < ids.length ? window + ':' + (start + 12) : undefined,
+      });
+    }
+    assert.equal(searchParams.get('format'), 'metadata');
+    assert.equal(searchParams.get('metadataHeaders'), 'Subject');
+    const id = pathname.split('/').at(-1)!;
+    subjects.push(id);
+    return Response.json({
+      id,
+      labelIds: ['STARRED'],
+      payload: { headers: [{ name: 'Subject', value: id === 'old-0' ? '   ' : 'Task ' + id }] },
+    });
+  });
+  assert.ok(vault.pair(readFileSync(join(dir, 'vault', 'pair'), 'utf8')));
+  const url = new URL(vault.connect('gmail', client, new URL(redirect).origin)!);
+  const cb = new URL(redirect + '?code=test');
+  cb.searchParams.set('state', url.searchParams.get('state')!);
+  await vault.finish(cb);
+  const open = () => new Agenda(dir, vault, undefined, () => now);
+  let a = open();
+  t.after(() => {
+    a.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const older = async () => {
+    a.startImport('gmail', true);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(a.view().jobs.gmail.lease, undefined);
+    assert.equal(a.view().jobs.gmail.error, undefined);
+  };
+  await a.apply({ action: 'routine', job: 'gmail', op: 'enable' });
+  await a.tick();
+  await older();
+  assert.equal(subjects.length, 24);
+  now += 15 * 60000;
+  await a.tick();
+  assert.deepEqual(requests, ['old:0', 'old:12', 'old:0']);
+  generation = 'burst';
+  now += 12 * 3600000;
+  await a.tick();
+  assert.equal(subjects.length, 36);
+  assert.match(a.view().jobs.gmail.result!, /More starred mail/);
+  assert.equal(requests.at(-1), 'burst:0');
+  const scheduled = a.view().jobs.gmail.next;
+  now += 60000;
+  throttle = true;
+  a.startImport('gmail', true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(a.view().jobs.gmail.retryAt, now + 120000);
+  assert.equal(a.view().jobs.gmail.next, scheduled);
+  assert.equal(a.view().tasks.length, 36);
+  throttle = false;
+  a.close();
+  a = open();
+  assert.throws(() => a.startImport('gmail', true), { kind: 'temporary' });
+  now += 120000;
+  await older();
+  assert.equal(requests.at(-1), 'burst:12');
+  assert.equal(subjects.length, 39);
+  now += 12 * 60000;
+  assert.equal(scheduled, now);
+  await a.tick();
+  await older();
+  assert.equal(requests.at(-1), 'burst:24');
+  await older();
+  assert.equal(requests.at(-1), 'burst:36');
+  assert.equal(a.view(true).olderGmail, false);
+  assert.equal(subjects.length, 45);
+  assert.equal(new Set(subjects).size, 45);
+  assert.equal(a.view().tasks.length, 45);
+  assert.equal(a.view().tasks.filter((t) => t.title === '(No subject)').length, 1);
+  assert.doesNotMatch(a.view().jobs.gmail.result!, /More starred mail/);
+  assert.doesNotMatch(JSON.stringify(a.view(true)), /burst:|old:|recentDigest/);
+});

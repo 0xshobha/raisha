@@ -90,7 +90,9 @@ type State = {
   tasks: Task[];
   history: Entry[];
   jobs: Record<Job, Routine>;
-  previous: Partial<Record<Feed, { cursor: string; bound: string; draining?: boolean }>>;
+  previous: Partial<
+    Record<Feed, { cursor: string; bound: string; draining?: boolean; recentDigest?: string }>
+  >;
   protected: boolean;
   agendaRevision?: number;
   digest?: string;
@@ -623,8 +625,17 @@ export class Agenda {
         : undefined;
     const batch = await this.vault.poll(kind, s.previous[kind], signal, mail);
     const previous = s.previous.gmail;
-    if (kind === 'gmail' && !older && previous?.bound === batch.bound && previous.cursor && batch.cursor)
-      batch.cursor = previous.cursor;
+    if (kind === 'gmail' && previous?.bound === batch.bound) {
+      if (older) batch.recentDigest = previous.recentDigest;
+      // An old cursor can skip stars displaced by a burst while the worker slept.
+      else if (
+        batch.recentDigest &&
+        batch.recentDigest === previous.recentDigest &&
+        previous.cursor &&
+        batch.cursor
+      )
+        batch.cursor = previous.cursor;
+    }
     return { detail: '', batch };
   }
   private settle(kind: Job, id: string, result?: Result, error?: unknown, older = false) {
@@ -638,10 +649,12 @@ export class Agenda {
       if (cancelled) return;
       keepCooldown(j, at, error instanceof InboxFault ? error.retryMs : 0);
       delete j.check;
-      if (older && error instanceof InboxFault && error.kind === 'page') {
-        delete s.previous.gmail;
-        j.error = error.message;
-        log(s, { kind, at, detail: error.message });
+      // Older pages are manual. Keep their retries separate from the recent-mail schedule.
+      if (older && error instanceof InboxFault && (error.kind === 'page' || error.kind === 'temporary')) {
+        if (error.kind === 'page') delete s.previous.gmail;
+        j.error =
+          error.kind === 'page' ? error.message : 'Older stars unavailable. Try the same page again later.';
+        log(s, { kind, at, detail: j.error });
         return;
       }
       if (error instanceof InboxFault) {
@@ -739,7 +752,7 @@ export class Agenda {
       delete j.replyStatus;
     }
     const draining = kind === 'slack' ? this.slackWindow(batch) : !!batch.more;
-    s.previous[kind] = { cursor, bound, draining };
+    s.previous[kind] = { cursor, bound, draining, recentDigest: batch.recentDigest };
     if (draining === undefined)
       return { detail: 'Catching up. Waiting for earlier Slack messages.', reply: undefined };
     const chat =
@@ -778,6 +791,7 @@ export class Agenda {
       if (items.some((m) => m.text)) s.verifiedChat = bound;
     }
     let detail = count + ' new ' + (count === 1 ? 'task' : 'tasks');
+    if (kind === 'gmail' && cursor) detail += ' · More starred mail available';
     if (draining) {
       detail +=
         kind === 'slack' ? ' · More Slack messages queued' : ' · Full page. More messages may be waiting.';

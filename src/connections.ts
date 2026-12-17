@@ -271,6 +271,7 @@ export class Connections {
     if (this.read(feed) !== raw) throw Error('Account changed');
     return {
       cursor: result.cursor,
+      ...('recentDigest' in result ? { recentDigest: result.recentDigest } : {}),
       ...('more' in result && result.more ? { more: true } : {}),
       bound,
       items: result.items.map((m): { id: string; text: string; sent?: number } => ({
