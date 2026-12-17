@@ -1,6 +1,9 @@
 import { gitEnv } from './executable.ts';
 import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { Shift } from './store.ts';
 import { folder, load, record, lock } from './store.ts';
@@ -63,10 +66,10 @@ function trackedDirectory(prefix: string | undefined): prefix is string {
     .every((part) => part !== '' && part !== '.' && part !== '..' && !/[:\\\p{Cc}]/u.test(part));
 }
 
-export function matchesCandidate(s: Shift, sha: string, git: Git): boolean {
+function eligiblePrefix(s: Shift) {
   const prefix = s.contractPath ?? (s.sample ? 'sample/' : undefined);
   if (!trackedDirectory(prefix)) return false;
-  if (!/^[0-9a-f]{40}$/.test(sha) || !/^[0-9a-f]{40}$/.test(s.revision) || sha === s.revision) return false;
+  if (!/^[0-9a-f]{40}$/.test(s.revision)) return false;
   if (
     !s.hash ||
     !s.patch ||
@@ -79,28 +82,38 @@ export function matchesCandidate(s: Shift, sha: string, git: Git): boolean {
     !intact(s)
   )
     return false;
+  return prefix;
+}
+
+export function matchesCandidate(s: Shift, sha: string, git: Git): boolean {
+  const prefix = eligiblePrefix(s);
+  if (prefix === false || !/^[0-9a-f]{40}$/.test(sha) || sha === s.revision) return false;
   try {
     const parent = git('rev-list', '--parents', '-n', '1', sha).toString().trim();
-    if (parent !== sha + ' ' + s.revision || !exactChange(s, sha, prefix, git)) return false;
-    const dir = folder(s.id);
-    const original = filesAt(join(dir, 'original'));
-    const contract = ConfigSchema.parse(JSON.parse(original.get('cases.json')!.toString()));
-    if (
-      contract.source !== s.source ||
-      !sameFiles(git, s.revision, prefix, original) ||
-      !sameFiles(git, sha, prefix, filesAt(join(dir, 'candidate')))
-    )
-      return false;
-    return [s.baseline, s.after].every(
-      (rows) =>
-        rows.length === contract.cases.length &&
-        contract.cases.every(
-          (item, i) => item.input === rows[i]?.input && item.expected === rows[i]?.expected,
-        ),
-    );
+    return parent === sha + ' ' + s.revision && matchesTree(s, sha, prefix, git);
   } catch {
     return false;
   }
+}
+
+function matchesTree(s: Shift, tree: string, prefix: string, git: Git) {
+  if (!exactChange(s, tree, prefix, git)) return false;
+  const dir = folder(s.id);
+  const original = filesAt(join(dir, 'original'));
+  const contract = ConfigSchema.parse(JSON.parse(original.get('cases.json')!.toString()));
+  if (
+    contract.source !== s.source ||
+    !sameFiles(git, s.revision, prefix, original) ||
+    !sameFiles(git, tree, prefix, filesAt(join(dir, 'candidate')))
+  )
+    return false;
+  return [s.baseline, s.after].every(
+    (rows) =>
+      rows?.length === contract.cases.length &&
+      contract.cases.every(
+        (item, i) => item.input === rows[i]?.input && item.expected === rows[i]?.expected,
+      ),
+  );
 }
 
 function readGit(...args: string[]): Buffer {
@@ -110,6 +123,88 @@ function readGit(...args: string[]): Buffer {
     env: gitEnv,
     stdio: ['ignore', 'pipe', 'ignore'],
   });
+}
+
+// Use a private index and object store. No checkout, branch, user index or commit is changed.
+function rootPatch(s: Shift, prefix: string, cwd: string) {
+  const objects = readGit('rev-parse', '--path-format=absolute', '--git-path', 'objects')
+    .toString()
+    .trimEnd();
+  if (!objects.startsWith('/') || /[:\r\n]/.test(objects)) throw Error('Unsupported object path');
+  const env = { ...gitEnv, GIT_ALTERNATE_OBJECT_DIRECTORIES: objects };
+  const run = (args: string[], input?: string | Buffer) =>
+    execFileSync('/usr/bin/git', args, {
+      cwd,
+      env,
+      input,
+      timeout: 5000,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+  const git: Git = (...args) => run(args);
+  git('init', '-q', '--template=');
+  git('read-tree', s.revision);
+  run(
+    [
+      'apply',
+      '--cached',
+      '--whitespace=nowarn',
+      ...(prefix ? ['--directory=' + prefix.slice(0, -1)] : []),
+      '-',
+    ],
+    s.patch,
+  );
+  const tree = git('write-tree').toString().trim();
+  if (!matchesTree(s, tree, prefix, git)) throw Error('Unexpected patch content');
+  const patch = git(
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-renames',
+    '--binary',
+    s.revision,
+    tree,
+    '--',
+  );
+  git('read-tree', s.revision);
+  run(['apply', '--cached', '--whitespace=nowarn', '-'], patch);
+  if (git('write-tree').toString().trim() !== tree) throw Error('Patch replay failed');
+  return patch;
+}
+
+export function exportPatch(id: string) {
+  load(id);
+  const release = lock(id);
+  try {
+    const s = load(id);
+    const prefix = eligiblePrefix(s);
+    if (
+      s.id !== id ||
+      prefix === false ||
+      !s.review ||
+      !['held', 'review'].includes(s.state) ||
+      s.owner === 'discard'
+    )
+      throw Error('Review required');
+    const dir = mkdtempSync(join(tmpdir(), 'raisha-patch-'));
+    try {
+      const patch = rootPatch(s, prefix, dir);
+      reproduce(s);
+      if (!intact(s) || !isDeepStrictEqual(load(id), s)) throw Error('Evidence changed');
+      return {
+        patch,
+        report: {
+          base: s.revision,
+          proposalSha256: s.hash,
+          fileSha256: createHash('sha256').update(patch).digest('hex'),
+          cloud: 'not checked',
+        },
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } finally {
+    release();
+  }
 }
 
 function reviewed(s: Shift, sha: string, git: Git) {

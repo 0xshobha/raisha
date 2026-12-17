@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { replay } from './replay.ts';
 import { briefing } from './briefing.ts';
 import { deliver } from './delivery.ts';
-import { preflight, verifyCandidate } from './candidate.ts';
+import { exportPatch, preflight, verifyCandidate } from './candidate.ts';
 import { create } from './assignment.ts';
 import { work, resetFailure } from './engine.ts';
 import { load } from './store.ts';
@@ -38,6 +38,12 @@ async function main() {
     console.log('Delivery confirmed. Receipt saved locally.');
     return;
   }
+  if (command === 'patch' && arg && words.length === 1 && words[0].endsWith('.patch')) {
+    const { patch, report } = exportPatch(arg);
+    writeFileSync(words[0], patch, { flag: 'wx', mode: 0o600, flush: true });
+    console.log(JSON.stringify(report, null, 2));
+    return;
+  }
   if (command === 'preflight' && arg && words.length === 1) {
     console.log(JSON.stringify(preflight(arg, words[0]), null, 2));
     return;
@@ -64,6 +70,10 @@ async function main() {
 }
 main().catch((error) => {
   if (error instanceof IssueError) console.error(error.message);
+  else if (command === 'patch')
+    console.error(
+      'Patch export failed. Use a reviewed proposal with passing local checks, its Git repository and a new .patch filename.',
+    );
   else if (command === 'preflight' || command === 'gate')
     console.error(
       'Could not verify the proposal. Check the shift ID, target, parent commit, exact file changes and sandbox tests.',

@@ -182,6 +182,16 @@ Leave the host awake. A separate crew checks 29 disjoint batches of 300 integer 
 
 Set `RAISHA_TARGET` to a flat directory with a `contract.md`, `cases.json`, a self-contained ES module and a Node test. Follow [the example](sample/cases.json). Each case takes one finite number and expects one finite number. Use regular files up to 64 KiB each and reserve `regression.test.mjs` for Raisha. This version supports one module per assignment. The extended range audit is specific to the included delivery contract. Candidate checks also work for other supported modules in a tracked subdirectory. Keep the same `RAISHA_TARGET` when checking the proposal.
 
+To move a reviewed proposal into Git, choose a new private file outside the checkout.
+
+```sh
+pnpm shift patch <id> ../proposal.patch
+```
+
+Raisha replays the local checks and builds a repository-root patch in a temporary Git index. It verifies that applying the exported file reproduces exactly the proposed source and regression test. Your index, branch and working files stay untouched. The receipt lists the required base commit, the saved proposal hash and the exported file hash. The hashes differ because the web diff uses contract-relative paths. The patch contains source code. Inspect it before sharing.
+
+In a separate clean checkout at the reported base, run `git apply --check /path/to/proposal.patch` from the repository root. Review the changes before applying or committing them. This export does not check SonarQube or change a held decision.
+
 Set `SONAR_PROJECT_KEY` to the key of the project you are reviewing. For [this repository](https://sonarcloud.io/project/overview?id=0xshobha_raisha), use `0xshobha_raisha`. If authentication is required, supply `SONAR_TOKEN` outside the checkout. The base check compares the latest main analysis with the recorded source revision. A green base does not approve a patch. Use a direct child of the recorded base commit with exactly the proposed module and new regression test. Run `preflight` on that local commit to reproduce the results without contacting SonarQube. Once the branch has been analyzed, run `gate` with the same revision.
 
 ```sh

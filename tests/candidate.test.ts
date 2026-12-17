@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { create } from '../src/assignment.ts';
-import { preflight, verifyCandidate } from '../src/candidate.ts';
+import { exportPatch, preflight, verifyCandidate } from '../src/candidate.ts';
 import { patchDiff } from '../src/repair.ts';
 import { measure, regression } from '../src/probe.ts';
 import { folder, load, save } from '../src/store.ts';
@@ -76,7 +76,36 @@ test('a second contract binds its complete Git trees and reproduces the saved ev
   s.state = 'held';
   s.review = 'Fixture review';
   save(s);
-  cpSync(candidate, dir, { recursive: true });
+  const output = join(home, 'review.patch');
+  const exportCli = () =>
+    execFileSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'patch', s.id, output], {
+      env: { PATH: gitEnv.PATH, RAISHA_HOME: process.env.RAISHA_HOME, RAISHA_TARGET: dir },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  const details = JSON.parse(exportCli());
+  assert.equal(details.base, parent);
+  assert.equal(details.proposalSha256, s.hash);
+  assert.equal(details.cloud, 'not checked');
+  const exported = readFileSync(output);
+  assert.equal(details.fileSha256, createHash('sha256').update(exported).digest('hex'));
+  assert.equal(statSync(output).mode & 0o777, 0o600);
+  assert.match(exported.toString(), /b\/packages\/boxes\/regression.test.mjs/);
+  assert.doesNotMatch(exported.toString(), /Fixture review|Count cartons/);
+  assert.throws(exportCli);
+  assert.deepEqual(readFileSync(output), exported);
+  assert.equal(git('status', '--porcelain'), '');
+  assert.equal(git('rev-parse', 'HEAD'), parent);
+  assert.deepEqual(load(s.id), s);
+  save({ ...s, owner: 'discard' });
+  assert.throws(() => exportPatch(s.id));
+  save({ ...s, contractPath: 'elsewhere/' });
+  assert.throws(() => exportPatch(s.id));
+  save({ ...s, after: s.after.map((row) => ({ ...row, actual: 99 })) });
+  assert.throws(() => exportPatch(s.id));
+  save(s);
+  git('apply', '--check', output);
+  git('apply', output);
   const sha = revision(parent);
   const saved = load(s.id);
   assert.equal(preflight(s.id, sha).beforeFailures, 1);
