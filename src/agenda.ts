@@ -253,12 +253,14 @@ function changeTask(
   const wasOpen = !t.archived && !t.completed;
   if (c.action === 'edit') {
     if (t.due !== c.due) t.notified = false;
+    if (t.due !== c.due || t.repeat !== c.repeat) delete t.scheduledDue;
     Object.assign(t, { title: c.title, due: c.due, repeat: c.repeat, note: c.note, starred: c.starred });
   } else {
     if (t.archived && c.op !== 'restore') throw Error('Archived');
     if (c.op === 'complete') {
       if (t.completed) throw Error('Completed already');
-      const next = t.due && advance(t.due, t.repeat, now);
+      const next = t.due && advance(t.scheduledDue ?? t.due, t.repeat, now);
+      delete t.scheduledDue;
       if (next) {
         t.due = next;
         t.notified = false;
@@ -277,6 +279,7 @@ function changeTask(
     if (c.op === 'star') t.starred = !t.starred;
     if (c.op === 'archive' || c.op === 'restore') t.archived = c.op === 'archive';
     if (c.op === 'tomorrow' || c.op === 'snooze') {
+      if (t.repeat !== 'once' && t.due) t.scheduledDue ??= t.due;
       t.due = c.op === 'snooze' ? now + 60 * minute : morning(now, 0) + 8 * 60 * minute;
       t.notified = false;
     }
@@ -751,6 +754,7 @@ export class Agenda {
         if (!draft) continue;
         const task = append(s, { source: kind, title: draft.title }, at);
         if (draft.due) task.due = draft.due;
+        if ('repeat' in draft && draft.repeat) task.repeat = draft.repeat;
         chat?.added(task);
         if (kind !== 'gmail') link.run(task.id, bound);
         count++;

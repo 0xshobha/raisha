@@ -9,6 +9,7 @@ export type Task = {
   title: string;
   due: number | null;
   repeat: Interval;
+  scheduledDue?: number;
   starred: boolean;
   note: string;
   source: Feed | 'local' | 'import';

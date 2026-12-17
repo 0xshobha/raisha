@@ -423,3 +423,61 @@ test('late Slack limits respect opt-out and never delay a replacement account', 
     now += 61000;
   }
 });
+
+for (const feed of ['telegram', 'slack', 'discord'] as const) {
+  test(
+    feed + ' schedules from send time, skips weekends and preserves the original time after a snooze',
+    async (t) => {
+      const dir = mkdtempSync(join(tmpdir(), 'dm-repeat-'));
+      const vault = new Connections(join(dir, 'vault'));
+      vault.connect(feed, { telegram: tg, slack: sl, discord: dc }[feed], '');
+      const ist = (date: string) => Date.parse('2026-12-' + date + ':00+05:30');
+      let now = ist('18T08:00'),
+        id = 0;
+      const open = () => new Agenda(dir, vault, undefined, () => now);
+      let app = open();
+      t.after(() => {
+        app.close();
+        rmSync(dir, { recursive: true, force: true });
+      });
+      let items: { id: string; text: string; sent: number }[] = [];
+      vault.poll = async () => ({ items, bound: feed, cursor: String(id) });
+      const replies: string[] = [];
+      vault.reply = async (_feed, _bound, text) => {
+        replies.push(text);
+      };
+      const run = () => app.apply({ action: 'routine', job: feed, op: 'run' });
+      const send = async (text: string, sent = now) => {
+        items = [{ id: String(++id), text, sent }];
+        await run();
+        return replies.at(-1)!;
+      };
+      const ref = (s: string) => s.match(/[a-f0-9]{8} ·/)![0].slice(0, 8);
+      await run();
+      await app.apply({ action: 'replies', feed, enable: true });
+      now = ist('22T10:00');
+      const saved = await send('Remind me every weekday at 09:00 to review private queue', ist('18T09:00'));
+      assert.match(saved, /weekdays/);
+      assert.equal(app.view().tasks[0].due, ist('21T09:00'));
+      assert.equal(app.view().tasks[0].title, 'review private queue');
+      assert.equal(app.view().alerts.enabled, false);
+      const later = await send('!snooze ' + ref(saved));
+      app.close();
+      app = open();
+      await run();
+      assert.equal(replies.length, 2);
+      assert.equal(app.view().tasks[0].due, ist('22T11:00'));
+      now = ist('22T11:05');
+      assert.match(await send('!done ' + ref(later)), /Next occurrence/);
+      assert.equal(app.view().tasks[0].due, ist('23T09:00'));
+      assert.equal(app.view().tasks[0].scheduledDue, undefined);
+      assert.match(await send('!done ' + ref(later)), /No matching/);
+      assert.match(await send('Remind me every day at 18:30 to check private queue'), /daily/);
+      assert.equal(app.view().tasks[0].due, ist('22T18:30'));
+      assert.match(await send('Remind me every day at 24:01 to check private queue'), /without a deadline/);
+      assert.equal(app.view().tasks[0].due, null);
+      assert.equal(app.view().tasks[0].repeat, 'once');
+      assert.doesNotMatch(replies.join(' '), /private queue/);
+    },
+  );
+}

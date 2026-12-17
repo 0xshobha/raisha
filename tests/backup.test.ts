@@ -49,6 +49,9 @@ test('encrypted backup of an open agenda restores tasks, schedules and deduplica
     due: Date.now() + 100000,
     repeat: 'weekdays',
   });
+  const recurring = app.view().tasks[0];
+  await app.apply({ action: 'task', id: recurring.id, version: 0, op: 'snooze' });
+  assert.equal(app.view().tasks[0].scheduledDue, recurring.due);
   await app.apply({ action: 'add', title: 'archived' });
   const first = app.view().tasks[0];
   await app.apply({ action: 'task', id: first.id, version: first.version, op: 'archive' });

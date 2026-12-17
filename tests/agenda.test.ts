@@ -1436,3 +1436,38 @@ test('Omega sends only workload counts and discards a late recommendation before
     });
   }
 });
+
+test('snoozing a weekday occurrence across restart preserves the original clock after a long sleep', async (t) => {
+  let clock = Date.parse('2026-12-18T09:05:37+05:30');
+  const open = () => new Agenda(join(home, 'snoozed'), new Connections(), undefined, () => clock);
+  const a = open();
+  const due = Date.parse('2026-12-18T09:00:00+05:30');
+  await a.apply({ action: 'add', title: 'Recurring', repeat: 'weekdays', due });
+  const { id } = a.view().tasks[0];
+  await a.apply({ action: 'task', op: 'snooze', id, version: 0 });
+  await a.apply({ action: 'task', op: 'tomorrow', id, version: 1 });
+  a.close();
+  const b = open(),
+    c = open();
+  t.after(() => {
+    b.close();
+    c.close();
+  });
+  clock = Date.parse('2026-12-22T08:45:00+05:30');
+  await Promise.all([b.tick(), c.tick()]);
+  assert.equal(b.view().history.filter((e) => e.detail === 'Reminder due').length, 1);
+  await b.apply({ action: 'task', op: 'complete', id, version: 2 });
+  assert.equal(c.view().tasks[0].due, Date.parse('2026-12-22T09:00:00+05:30'));
+  assert.equal(c.view().tasks[0].notified, false);
+  await b.apply({ action: 'task', op: 'snooze', id, version: 3 });
+  await c.apply({
+    action: 'edit',
+    title: 'Changed',
+    id,
+    version: 4,
+    due: clock + 7200000,
+    repeat: 'daily',
+  });
+  await b.apply({ action: 'task', op: 'complete', id, version: 5 });
+  assert.equal(c.view().tasks[0].due, clock + 7200000 + 86400000);
+});

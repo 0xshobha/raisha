@@ -83,6 +83,7 @@ function Row({ task: t, submit, busy }: { task: Task; submit: Request; busy: boo
               </span>
             )}
             {t.repeat !== 'once' && <span>Repeats {t.repeat}</span>}
+            {t.scheduledDue !== undefined && <span>Original slot · {localTime(t.scheduledDue)} IST</span>}
             {t.completed && <span>Completed {localTime(t.completed)}</span>}
           </div>
         </div>

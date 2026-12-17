@@ -93,6 +93,8 @@ For a read-only engineering check, open **Local checks** on a paired bot with re
 
 Try **Remind me in 30 minutes to check the build**. Raisha measures the delay from the message timestamp, even if the worker catches up later. Use whole minutes, hours or days up to 30 days. The reminder appears locally. The bot returns a short reference and the due time in India. If the format is unsupported, check the saved task in Today.
 
+For repeating tasks, send **Remind me every weekday at 09:00 to review the queue** or **Remind me every day at 18:30 to close the day**. Use 24-hour India time. The first occurrence is the next matching time after sending. If the worker was asleep, you get one overdue task. Completing it advances to the next future slot. Snoozing or moving a task to tomorrow changes just that occurrence. Edit the time or repetition in Today to change the schedule. Creating a reminder does not turn on outbound alerts.
+
 Send `!tasks` for up to five recent open references in this conversation. Use a current reference in place of `abcd1234` below.
 
 | DM | Result |

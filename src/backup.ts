@@ -19,6 +19,7 @@ const task = z.object({
   note: z.string().max(1200),
   due: timestamp.nullable(),
   repeat: cadence,
+  scheduledDue: timestamp.optional(),
   starred: z.boolean(),
   version: timestamp,
   source: z.enum(['local', 'import', ...feeds]),

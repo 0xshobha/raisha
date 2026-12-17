@@ -34,7 +34,7 @@ export function TaskComposer({
 
     let dueEpoch: number | null = null;
     if (due) {
-      dueEpoch = Date.parse(due + ':00+05:30');
+      dueEpoch = task?.due && wall(task.due) === due ? task.due : Date.parse(due + ':00+05:30');
     }
 
     if (repeat !== 'once' && !dueEpoch) {

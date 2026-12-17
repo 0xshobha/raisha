@@ -2,15 +2,16 @@ import { createHash } from 'node:crypto';
 import type { Task } from './agenda-types.ts';
 import { focus } from './focus.ts';
 import type { Reply } from './dm.ts';
-import { routineTime } from './time.ts';
+import { nextDaily, routineTime } from './time.ts';
 
 type Action = 'done' | 'star' | 'unstar' | 'snooze' | 'tomorrow';
 type Change = (task: Task, op: 'complete' | 'star' | 'snooze' | 'tomorrow') => void;
 type Item = { text: string; sent?: number };
-type Draft = { title: string; due?: number };
+type Draft = { title: string; due?: number; repeat?: 'daily' | 'weekdays' };
 const help =
-  'Send !check or !voice check for an approved local check. Send !plan for focus blocks, !voice plan to hear them, !brief for counts, !voice for audio or !tasks for open references. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build”.';
+  'Send !check or !voice check for an approved local check. Send !plan for focus blocks, !voice plan to hear them, !brief for counts, !voice for audio or !tasks for open references. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build” or “Remind me every weekday at 09:00 to review” (IST).';
 const missing = 'No matching open task. Check !tasks for current references.';
+const recurring = /^remind me every (day|weekday) at ((?:[01]\d|2[0-3]):[0-5]\d) to (.+)$/i;
 const duration = /^remind me in ([1-9]\d{0,4}) (minute|hour|day)s? to (.+)$/i;
 const action = /^!(done|star|unstar|snooze|tomorrow) ([a-f0-9]{8})$/i;
 
@@ -25,6 +26,7 @@ function line(task: Task) {
     reference(task) +
     ' · ' +
     (task.starred ? 'starred · ' : '') +
+    (task.repeat !== 'once' ? task.repeat + ' · ' : '') +
     (task.due ? 'due ' + routineTime(task.due) : 'added ' + routineTime(task.created))
   );
 }
@@ -81,6 +83,17 @@ export class ChatBatch {
       else if (cmd !== '!brief') this.showHelp = true;
       return;
     }
+    const series = recurring.exec(text);
+    if (series && series[3].trim()) {
+      const weekdays = series[1].toLowerCase() === 'weekday';
+      return {
+        title: series[3].trim(),
+        repeat: weekdays ? 'weekdays' : 'daily',
+        due: nextDaily(sent, { time: series[2], weekdays }),
+      };
+    }
+    if (/^remind me every /i.test(text))
+      this.notes.push('Saved without a deadline. Use every day or every weekday at HH:MM in India.');
     const parsed = duration.exec(text);
     if (parsed) {
       const minutes =
