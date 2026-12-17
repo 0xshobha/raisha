@@ -1497,3 +1497,32 @@ button.file-header {
     display: none;
   }
 }
+
+.saved {
+  max-width: 1350px;
+  margin: auto;
+}
+.saved .brand {
+  margin-right: 14px;
+  display: flex;
+  align-items: center;
+}
+.saved .topbar {
+  height: 72px;
+}
+@media (max-width: 620px) {
+  .saved .brand {
+    font-size: 18px;
+    margin-right: 6px;
+  }
+  .saved .crumb {
+    display: none;
+  }
+  .saved .topbar {
+    padding: 0 12px;
+    height: 56px;
+  }
+  .saved .topbar strong {
+    font-size: 11px;
+  }
+}

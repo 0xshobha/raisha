@@ -16,7 +16,7 @@ pnpm build
 pnpm start
 ```
 
-Open [the local app](http://127.0.0.1:4173), choose **New shift**, keep **Local** selected and start. The authored sample should show five failing cases and two passing cases. This path uses no model. The server binds to loopback. Use it on a trusted single-user machine.
+Open [the local app](http://127.0.0.1:4173), choose **New shift**, keep **Local checks** selected and start. The authored sample should show five failing cases and two passing cases. This path uses no model. The server binds to loopback. Use it on a trusted single-user machine.
 
 For agent runs, supply a Gemini credential through your environment or secret manager. Install [Tirion](https://www.tirioncode.com/) for repair mode. Development used Tirion 0.5.0.983. The example configuration contains no credential.
 
@@ -29,7 +29,7 @@ export TIRION_BUILD_BASE_MODEL=gemini-2.5-flash
 pnpm start
 ```
 
-Choose **Inspect** for an Omega review or **Repair** for a local proposal. Both send the question, contract and measurements to the configured model. Repair also exposes the authorized files to Tirion. Provider usage may incur charges. Use only small, trusted, authorized inputs without secrets.
+Choose **Investigate** for an Omega review or **Propose a fix** for a local proposal. Both send the question, contract and measurements to the configured model. Tirion runs in a temporary Linux environment. Its project directory contains only the candidate copy, with an empty home and the included Google configuration. The provider needs network access. Tests run separately without a network. Provider usage may incur charges. Use only small, trusted, authorized inputs without secrets.
 
 ## What happens on a shift
 
@@ -58,6 +58,18 @@ Play or download the local briefing, change playback speed and seek using the ke
 Use the sidebar to find a recent shift, pin it, archive it or restore it. The web history shows the 30 most recent runs. Use the CLI with a known ID for older records. Shift titles, issue references and private notes stay outside the Markdown export. An issue link is a reference only. Follow-ups start a new assignment and require a matching source snapshot. A changed input or proposal blocks an owner decision.
 
 Open **Overnight audit** for completed inputs and misses by time range. The display reads the worker log independently and counts a batch after its review finishes. **Workspace** lists local prerequisites without reading credential values back to the browser.
+
+## Share a saved review
+
+After building the web app, select a completed repair of the included sample with a confirmed regression. Save a new file outside the checkout.
+
+```sh
+pnpm shift export <shift-id> ../review.html
+```
+
+The command compares the saved patch with the files, repeats the measurements and reruns the regression. The HTML contains the full sample diff, audio, numeric results, decision and event times. Inspect the diff before sharing. The original request, issue link, owner notes, provider commentary, session identifiers and raw test logs stay local. The shift ID and Git revision remain visible.
+
+Open the file in a browser to play the briefing, ask written questions, inspect changes and export the cases. The page has no worker access. Its cloud status is a snapshot from the shift. Regenerate it after a new review. Use a new filename each time.
 
 ## Interrupt and recover
 

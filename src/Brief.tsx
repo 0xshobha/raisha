@@ -41,17 +41,19 @@ const time = (d: string) =>
     minute: '2-digit',
     second: '2-digit',
   });
+const display = (n: number) => (Number.isSafeInteger(n) ? n.toLocaleString() : String(n));
 const tabs = ['overview', 'changes', 'checks', 'activity'] as const;
 type Props = {
   s: Shift;
-  m: Meta;
-  d: Workspace;
+  m?: Meta;
+  d?: Workspace;
+  audio?: string;
   name: string;
-  busy: boolean;
-  update: (action: string, body?: object, message?: string) => Promise<void>;
-  go: (path: string) => void;
+  busy?: boolean;
+  update?: (action: string, body?: object, message?: string) => Promise<boolean>;
+  go?: (path: string) => void;
 };
-export default function Brief({ s, m, d, name, busy, update, go }: Props) {
+export default function Brief({ s, m, d, name, busy, update, go, audio }: Props) {
   const [tab, view] = useState<(typeof tabs)[number]>('overview');
   const [note, write] = useState('');
   const [edit, rename] = useState(false);
@@ -60,21 +62,22 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
   const [result, reply] = useState<ReturnType<typeof answer>>();
   const [transcript, read] = useState(false);
   const running = ['running', 'queued'].includes(s.state),
-    active = d.active.includes(s.id);
-  const hasReview = !!s.review && ['held', 'review'].includes(s.state) && !s.invalid;
-  const stale = d.digest !== s.digest;
+    active = d?.active.includes(s.id);
+  const hasReview = (!!s.review || !!audio) && ['held', 'review'].includes(s.state) && !s.invalid;
+  const stale = !!d && d.digest !== s.digest;
   const before = s.baseline ?? [],
     after = s.after ?? [],
     fail = before.filter((b) => b.actual !== b.expected);
   const highlighted = fail.find((b) => b.input === 1800) ?? fail[0] ?? before[0];
-  const changed = highlighted && after.find((r) => r.input === highlighted.input);
+  const changed =
+    highlighted && after.find((r) => r.input === highlighted.input && r.expected === highlighted.expected);
   const passed = (after.length ? after : before).filter((b) => b.actual === b.expected).length;
   const resumes = s.events.filter((e) => e.step === 'resume').length;
   const patchCount = s.events.filter((e) => e.step === 'patch').length;
   const checkOK = !!s.regression?.green && s.regression.red && after.length > 0 && passed === after.length;
   const gate = s.patch ? s.candidateGate : s.gate;
-  const gateOK = gate?.state === 'passed';
-  const audit = d.audits.find((a) => a.id === s.id);
+  const gateOK = !s.invalid && gate?.state === 'passed';
+  const audit = d?.audits.find((a) => a.id === s.id);
   const sample = s.sample !== false;
   const badge = running
     ? active
@@ -129,12 +132,11 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
     <>
       <div className="heading">
         <div className="titleLine">
-          {edit ? (
+          {edit && update ? (
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await update('meta', { name: title }, 'Title updated');
-                rename(false);
+                if (await update('meta', { name: title }, 'Title updated')) rename(false);
               }}
             >
               <input
@@ -154,9 +156,11 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
           ) : (
             <h1>
               {name}
-              <button aria-label="Rename shift" onClick={() => rename(true)}>
-                <PenLine />
-              </button>
+              {update && (
+                <button aria-label="Rename shift" onClick={() => rename(true)}>
+                  <PenLine />
+                </button>
+              )}
             </h1>
           )}
           <span className={'badge ' + (s.state === 'held' && !s.owner ? 'amber' : '')}>
@@ -216,7 +220,7 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
                   : readout}
               </h2>
               {hasReview ? (
-                <Player id={s.id} />
+                <Player key={briefing(s)} id={s.id} audio={audio} />
               ) : (
                 <p>
                   {s.failure ||
@@ -287,7 +291,7 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
                       <div>
                         <small>Original</small>
                         <strong className={highlighted.actual !== highlighted.expected ? 'bad' : ''}>
-                          {highlighted.actual.toLocaleString()}
+                          {display(highlighted.actual)}
                           {sample && <em>min</em>}
                         </strong>
                       </div>
@@ -295,7 +299,7 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
                       <div>
                         <small>{changed ? 'Proposed' : 'Expected'}</small>
                         <strong className={changed?.actual === highlighted.expected ? 'good' : ''}>
-                          {(changed?.actual ?? highlighted.expected).toLocaleString()}
+                          {display(changed?.actual ?? highlighted.expected)}
                           {sample && <em>min</em>}
                         </strong>
                       </div>
@@ -343,7 +347,7 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
                   )}
                 </section>
               )}
-              {audit && (
+              {audit && go && (
                 <button className="auditLink" onClick={() => go('audit')}>
                   <History />
                   Overnight audit · {audit.tested} inputs · {audit.status}
@@ -383,7 +387,7 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
                 {result && (
                   <div role="status">
                     <p>{result.message}</p>
-                    {hasReview && (
+                    {hasReview && !audio && (
                       <div className="spoken">
                         <Player key={q} id={s.id} question={q} />
                       </div>
@@ -399,13 +403,20 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
               </section>
               <details>
                 <summary>Assignment</summary>
-                <p>{s.question}</p>
+                {s.question ? (
+                  <p>{s.question}</p>
+                ) : (
+                  <p>
+                    Review the delivery estimate using the documented time unit. The original message is
+                    private.
+                  </p>
+                )}
                 {s.issue && (
                   <a href={s.issue} target="_blank" rel="noreferrer">
                     Open issue <ArrowUpRight />
                   </a>
                 )}
-                {s.parent && <button onClick={() => go(s.parent!)}>View parent shift</button>}
+                {s.parent && go && <button onClick={() => go(s.parent!)}>View parent shift</button>}
                 <code>Snapshot {s.digest}</code>
               </details>
               {s.assessment && (
@@ -451,7 +462,7 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
                 <code>{s.hash}</code>
               </details>
             )}
-            {running && active && s.mode === 'repair' && !s.intent && (
+            {update && running && active && s.mode === 'repair' && !s.intent && (
               <button
                 className="primary"
                 disabled={busy}
@@ -460,19 +471,19 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
                 Switch to read only
               </button>
             )}
-            {active && (
+            {update && active && (
               <button className="outlined wide" disabled={busy} onClick={() => update('cancel')}>
                 <Square />
                 Stop shift
               </button>
             )}
-            {!active && (running || s.state === 'failed') && (
+            {update && !active && (running || s.state === 'failed') && (
               <button className="primary" disabled={busy} onClick={() => update('resume')}>
                 <RotateCcw />
                 Resume shift
               </button>
             )}
-            {s.patch && !s.invalid && !s.owner && ['held', 'review'].includes(s.state) && (
+            {update && s.patch && !s.invalid && !s.owner && ['held', 'review'].includes(s.state) && (
               <>
                 <button
                   className="primary"
@@ -506,45 +517,46 @@ export default function Brief({ s, m, d, name, busy, update, go }: Props) {
               <ChevronRight />
             </button>
           )}
-          {!running && (
+          {go && !running && (
             <button className="outlined wide" onClick={() => go(stale ? 'new' : 'new/' + s.id)}>
               <Plus />
               {stale ? 'New shift' : 'Start follow-up'}
             </button>
           )}
-          <section className="notes">
-            <h3>
-              <MessageSquare />
-              Review notes
-            </h3>
-            {m.notes.map((n) => (
-              <div key={n.at}>
-                <p>{n.text}</p>
-                <small>{time(n.at)}</small>
-              </div>
-            ))}
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                await update('meta', { note }, 'Note saved');
-                write('');
-              }}
-            >
-              <textarea
-                aria-label="Review note"
-                placeholder="Add a private note…"
-                rows={2}
-                value={note}
-                maxLength={700}
-                onChange={(e) => write(e.target.value)}
-              />
-              {note && (
-                <button className="outlined" disabled={busy || !note.trim()}>
-                  Save note
-                </button>
-              )}
-            </form>
-          </section>
+          {update && m && (
+            <section className="notes">
+              <h3>
+                <MessageSquare />
+                Review notes
+              </h3>
+              {m.notes.map((n) => (
+                <div key={n.at}>
+                  <p>{n.text}</p>
+                  <small>{time(n.at)}</small>
+                </div>
+              ))}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (await update('meta', { note }, 'Note saved')) write('');
+                }}
+              >
+                <textarea
+                  aria-label="Review note"
+                  placeholder="Add a private note…"
+                  rows={2}
+                  value={note}
+                  maxLength={700}
+                  onChange={(e) => write(e.target.value)}
+                />
+                {note && (
+                  <button className="outlined" disabled={busy || !note.trim()}>
+                    Save note
+                  </button>
+                )}
+              </form>
+            </section>
+          )}
         </div>
       </div>
     </>

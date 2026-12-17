@@ -1,3 +1,4 @@
+import { reviewCopy } from '../src/replay.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, cpSync, writeFileSync } from 'node:fs';
@@ -98,6 +99,12 @@ test('accepts only a direct child with exactly the reviewed change and test', ()
   s.after = measure(dir);
   s.regression = regression(base, dir);
   s.revision = 'b'.repeat(40);
+  const copy = reviewCopy(s);
+  assert.equal(copy.hash, s.hash);
+  assert.deepEqual(copy.after, s.after);
+  assert.doesNotMatch(JSON.stringify(copy), /Private request|Untrusted model|\/work\/|\/home\//);
+  assert.throws(() => reviewCopy({ ...s, sample: false }));
+  assert.throws(() => reviewCopy({ ...s, after: [] }), /could not be reproduced/);
   const sha = 'c'.repeat(40);
   const git = (...args: string[]) => {
     switch (args[0]) {

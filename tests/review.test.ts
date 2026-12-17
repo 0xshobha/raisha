@@ -1,3 +1,7 @@
+import { standalone } from '../src/portable.ts';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { comparisonRows } from '../src/Checks.tsx';
@@ -50,4 +54,22 @@ test('headers inside hunks and missing newline markers are source text', () => {
   assert.equal(files[0].hunks[0].content.length, 3);
   assert.ok(files[1].isNew);
   assert.deepEqual(parsePatch(patch.replace('+ok', '')), []);
+});
+
+test('the offline report does not interpret user data as HTML or JavaScript', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'raisha-static-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(
+    join(dir, 'index.html'),
+    '<script src="/assets/index-ab.js"></script><link href="/assets/index-cd.css">',
+  );
+  writeFileSync(join(dir, 'assets', 'index-ab.js'), 'const example="$&"');
+  writeFileSync(join(dir, 'assets', 'index-cd.css'), 'body{color:black}');
+  const data = { patch: '</script><script>console.log(5)</script>' };
+  const html = standalone(data, dir);
+  assert.ok(!html.includes(data.patch));
+  assert.ok(html.includes("connect-src 'none'"));
+  assert.deepEqual(JSON.parse(html.split('id="raisha-record">')[1].split('</script>')[0]), data);
+  assert.ok(html.includes('const example="$&"'));
 });

@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import { replay } from './replay.ts';
 import { briefing } from './briefing.ts';
 import { deliver } from './delivery.ts';
 import { verifyCandidate } from './candidate.ts';
@@ -8,6 +10,12 @@ import { watch } from './watch.ts';
 
 const [command, arg, ...words] = process.argv.slice(2);
 async function main() {
+  if (command === 'export' && arg && words.length === 1 && words[0].endsWith('.html')) {
+    const saved = await replay(arg);
+    writeFileSync(words[0], saved, { flag: 'wx', mode: 0o600, flush: true });
+    console.log('Created a saved review. Inspect the full sample diff before sharing.');
+    return;
+  }
   if (
     command === 'deliver' &&
     arg &&

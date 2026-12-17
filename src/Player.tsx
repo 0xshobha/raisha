@@ -3,10 +3,11 @@ import { Play, Pause, RotateCcw, Download } from 'lucide-react';
 
 interface PlayerProps {
   question?: string;
+  audio?: string;
   id: string;
 }
 
-export default function Player({ id, question }: PlayerProps) {
+export default function Player({ id, question, audio }: PlayerProps) {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
@@ -33,16 +34,18 @@ export default function Player({ id, question }: PlayerProps) {
 
     async function loadAudio() {
       try {
-        const response = await fetch(`/api/shifts/${id}/voice`, {
-          ...(question
-            ? {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ question }),
-              }
-            : {}),
-          signal: controller.signal,
-        });
+        const response = audio
+          ? new Response(Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)))
+          : await fetch(`/api/shifts/${id}/voice`, {
+              ...(question
+                ? {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ question }),
+                  }
+                : {}),
+              signal: controller.signal,
+            });
 
         if (!response.ok) {
           throw new Error(`Failed to fetch audio (${response.status})`);
@@ -101,7 +104,7 @@ export default function Player({ id, question }: PlayerProps) {
         audioCtxRef.current.close().catch(() => {});
       }
     };
-  }, [id, retry, question]);
+  }, [id, retry, question, audio]);
 
   useEffect(() => {
     if (blobUrl && audioRef.current) {

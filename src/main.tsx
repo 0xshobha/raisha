@@ -1,3 +1,4 @@
+import type { Replay } from './replay.ts';
 import { useState, useRef, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -224,7 +225,7 @@ function App() {
   }, [notice]);
   const shift = d?.shifts.find((s) => s.id === page);
   async function update(action: string, body: object = {}, message = '') {
-    if (busy) return;
+    if (busy || (action && !shift)) return false;
     working(true);
     fail('');
     try {
@@ -242,8 +243,10 @@ function App() {
         search('');
         go(result.id);
       } else if (message) say(message);
+      return true;
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Request failed');
+      return false;
     } finally {
       working(false);
     }
@@ -439,6 +442,7 @@ function App() {
               </button>
               <button
                 className="outlined"
+                disabled={!!shift.invalid}
                 title="Export report"
                 onClick={() => saveText(report(shift), 'review-' + shift.id + '.md')}
               >
@@ -492,4 +496,35 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById('root')!).render(<App />);
+function SavedReview({ shift: s, audio, exported }: Replay) {
+  return (
+    <div className="saved">
+      <header className="topbar">
+        <div className="brand">
+          <span>
+            <Sunrise />
+          </span>
+          Raisha
+        </div>
+        <strong>Saved review</strong>
+        <div className="spacer" />
+        <span className="crumb">{stamp(exported)} · Read only</span>
+        <button
+          className="outlined"
+          title="Export report"
+          onClick={() => saveText(report(s), 'review-' + s.id + '.md')}
+        >
+          <Download />
+          <span>Export</span>
+        </button>
+      </header>
+      <main>
+        <Brief s={s} audio={audio} name={label(s)} />
+      </main>
+    </div>
+  );
+}
+const saved = document.getElementById('raisha-record');
+createRoot(document.getElementById('root')!).render(
+  saved ? <SavedReview {...JSON.parse(saved.textContent!)} /> : <App />,
+);
