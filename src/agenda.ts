@@ -27,7 +27,7 @@ import type { Bot, Reply } from './dm.ts';
 import { synthesize } from './voice.ts';
 import { canDecide, metadata } from './workspace.ts';
 import { target } from './assignment.ts';
-import { measure } from './probe.ts';
+import { contractCheck } from './contract-check.ts';
 
 const minute = 60000;
 const leaseLength = 3 * minute;
@@ -58,6 +58,16 @@ export const command = z.discriminatedUnion('action', [
       action: z.literal('replies'),
       feed: z.enum(['telegram', 'discord', 'slack']),
       enable: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('contractAccess'),
+      feed: z.enum(['telegram', 'discord', 'slack']),
+      digest: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .nullable(),
     })
     .strict(),
   z.object({ action: z.literal('alerts'), enable: z.boolean() }).strict(),
@@ -155,7 +165,10 @@ function append(s: State, t: Pick<Task, 'title' | 'source'>, now: number) {
 }
 function changeTask(
   s: State,
-  c: Exclude<z.infer<typeof command>, { action: 'routine' | 'alerts' | 'schedule' | 'replies' }>,
+  c: Exclude<
+    z.infer<typeof command>,
+    { action: 'routine' | 'alerts' | 'schedule' | 'replies' | 'contractAccess' }
+  >,
   now: number,
 ) {
   if (c.action === 'import') {
@@ -374,6 +387,29 @@ export class Agenda {
         j.next = nextDaily(now, j.schedule);
       });
     }
+    if (c.action === 'contractAccess') {
+      if (c.digest && c.digest !== target().digest) throw Error('Changed contract');
+      return this.transaction((s) => {
+        const j = s.jobs[c.feed];
+        if (c.digest) {
+          if (
+            !j.repliesSince ||
+            j.lease ||
+            (j.replyId && this.active.has(j.replyId)) ||
+            !this.vault.status()[c.feed] ||
+            !s.previous[c.feed]
+          )
+            throw Error('Enable replies first');
+          j.contractAccess = { digest: c.digest, since: this.clock() };
+        } else {
+          delete j.contractAccess;
+          if (j.replyId) {
+            delete j.replyId;
+            j.replyStatus = unconfirmed;
+          }
+        }
+      });
+    }
     if (c.action === 'replies')
       return this.transaction((s) => {
         const j = s.jobs[c.feed];
@@ -382,6 +418,7 @@ export class Agenda {
           j.repliesSince ??= this.clock();
         } else {
           delete j.repliesSince;
+          delete j.contractAccess;
           delete j.replyStatus;
           delete j.replyId;
         }
@@ -473,12 +510,8 @@ export class Agenda {
   }
   private async execute(kind: Job, s: State, signal: AbortSignal, older: boolean): Promise<Result> {
     if (kind === 'check') {
-      const scope = target();
-      if (scope.digest !== s.digest) throw Error('Changed contract');
-      const rows = measure(process.env.RAISHA_TARGET || 'sample');
-      if (target().digest !== s.digest) throw Error('Changed contract');
-      const failed = rows.filter((r) => r.actual !== r.expected).length;
-      return { detail: scope.config.source + ' · ' + failed + ' of ' + rows.length + ' cases failed' };
+      const result = contractCheck(this.dir, s.digest);
+      return { detail: result.source + ' · ' + result.summary };
     }
     if (kind === 'brief' || kind === 'plan') {
       const at = this.clock();
@@ -601,6 +634,7 @@ export class Agenda {
     if (s.previous[kind]?.bound !== bound) {
       if (kind === 'slack') this.db.exec('DELETE FROM slackPages');
       delete j.repliesSince;
+      delete j.contractAccess;
       delete j.replyId;
       delete j.replyStatus;
     }
@@ -649,10 +683,30 @@ export class Agenda {
     }
     return { detail, reply };
   }
+  private chatCheck(feed: Bot, sent: number) {
+    const access = this.state().jobs[feed].contractAccess,
+      now = this.clock();
+    if (!access) return 'Local checks are off for this DM. See Connections.';
+    if (!(sent > access.since && sent <= now && now - sent <= 15 * minute))
+      return 'Check request expired. Send a new command.';
+    let result: string;
+    try {
+      result = 'Local check. ' + contractCheck(this.dir, access.digest).summary + '.';
+    } catch {
+      result = 'Check unavailable. Review the source and sandbox in Raisha.';
+    }
+    this.transaction((s) => log(s, { kind: feed, at: this.clock(), detail: result }));
+    return result;
+  }
   private async respond(feed: Bot, bound: string, id: string, reply: Reply) {
     const current = () => !this.stopped && this.state().jobs[feed].replyId === id;
     let status = unconfirmed;
     try {
+      if (reply.checkSent !== undefined && current()) {
+        const result = this.chatCheck(feed, reply.checkSent);
+        reply.speech = [result, reply.speech].filter(Boolean).join(' ');
+        reply.text = [result, reply.text].filter(Boolean).join('\n').slice(0, 1000);
+      }
       const audio = reply.voice ? await synthesize(this.dir, reply.speech) : undefined;
       await this.vault.reply(feed, bound, reply.text, audio, current);
       status = audio ? 'Voice briefing confirmed' : 'DM reply confirmed';

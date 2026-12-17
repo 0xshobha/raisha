@@ -9,7 +9,7 @@ type Change = (task: Task, op: 'complete' | 'star' | 'snooze' | 'tomorrow') => v
 type Item = { text: string; sent?: number };
 type Draft = { title: string; due?: number };
 const help =
-  'Send !plan for focus blocks, !voice plan to hear them, !brief for counts, !voice for audio or !tasks for open references. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build”.';
+  'Send !check or !voice check for an approved local check. Send !plan for focus blocks, !voice plan to hear them, !brief for counts, !voice for audio or !tasks for open references. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build”.';
 const missing = 'No matching open task. Check !tasks for current references.';
 const duration = /^remind me in ([1-9]\d{0,4}) (minute|hour|day)s? to (.+)$/i;
 const action = /^!(done|star|unstar|snooze|tomorrow) ([a-f0-9]{8})$/i;
@@ -35,6 +35,7 @@ export class ChatBatch {
   private voice = false;
   private requested = false;
   private list = false;
+  private checkSent?: number;
   private planning = false;
   private showHelp = false;
   constructor(
@@ -58,9 +59,16 @@ export class ChatBatch {
     const text = item.text,
       cmd = text.toLowerCase();
     const sent = item.sent ?? 0;
-    const control = /^!(plan|voice|brief|tasks|help|done|star|unstar|snooze|tomorrow)(?:\s|$)/i.test(text);
+    const control = /^!(check|plan|voice|brief|tasks|help|done|star|unstar|snooze|tomorrow)(?:\s|$)/i.test(
+      text,
+    );
     const cutoff = control && this.telegram ? Math.floor(this.since / 1000) * 1000 : this.since;
     if (sent < cutoff) return control ? undefined : { title: text };
+    if (cmd === '!check' || cmd === '!voice check') {
+      this.checkSent = Math.max(this.checkSent ?? 0, sent);
+      if (cmd === '!voice check') this.voice = true;
+      return;
+    }
     this.requested = true;
     if (control) {
       const match = action.exec(cmd);
@@ -89,7 +97,10 @@ export class ChatBatch {
     if (task.created >= this.since) this.notes.push(line(task));
   }
   summary(at: number, count: number, partial = false): Reply | undefined {
-    if (!this.requested) return;
+    if (!this.requested)
+      return this.checkSent === undefined
+        ? undefined
+        : { speech: '', text: '', voice: this.voice, checkSent: this.checkSent };
     const open = this.tasks.filter((t) => !t.archived && !t.completed);
     const due = open.filter((t) => t.due !== null && t.due <= at).length;
     const stars = open.filter((t) => t.starred).length;
@@ -120,6 +131,7 @@ export class ChatBatch {
     }
     return {
       voice: this.voice,
+      checkSent: this.checkSent,
       speech,
       text: [speech, ...notes, this.showHelp ? help : ''].filter(Boolean).join('\n').slice(0, 1000),
     };

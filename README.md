@@ -89,6 +89,8 @@ These are limited recent views and can miss older messages. Only your own direct
 
 After a successful import, choose **Enable DM replies and voice** for each bot you want to hear from. Slack also needs `chat:write` and `files:write`. Send a task for a confirmation, `!brief` for a summary, `!voice` for an Ogg Opus briefing or `!help` for usage. Telegram shows a voice note. Discord and Slack receive audio files. Send `!plan` for up to three focus blocks from this chat or `!voice plan` to hear the times and reasons. These commands run locally and keep task titles out of the reply. Replies use fixed commands. Other messages become tasks.
 
+For a read-only engineering check, open **Local checks** on a paired bot with replies enabled. Review the file, case count and fingerprint before choosing **Allow checks for this DM**. Send `!check` or `!voice check` after approval. Raisha measures the approved snapshot once per imported batch in the local sandbox. The reply includes pass or failure counts without code, paths or case values. It makes no model or cloud analysis call. A request older than 15 minutes is skipped. Changed files require fresh approval. **Stop DM checks**, disabling replies or changing accounts removes access. No chat can select a path, repair code or publish a change.
+
 Try **Remind me in 30 minutes to check the build**. Raisha measures the delay from the message timestamp, even if the worker catches up later. Use whole minutes, hours or days up to 30 days. The reminder appears locally. The bot returns a short reference and the due time in India. If the format is unsupported, check the saved task in Today.
 
 Send `!tasks` for up to five recent open references in this conversation. Use a current reference in place of `abcd1234` below.

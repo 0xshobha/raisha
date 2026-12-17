@@ -184,3 +184,27 @@ test('an uncertain repair offers a hold instead of a retry or approval', () => {
   s.state = 'held';
   assert.doesNotMatch(render(), /Keep for review/);
 });
+
+test('DM checks require a paired reply channel and show the active scope', () => {
+  const view = inboxView();
+  const workspace = {
+    source: 'estimate.mjs',
+    digest: 'a'.repeat(64),
+    sandbox: true,
+    sample: true,
+    cases: 7,
+  } as Workspace;
+  const render = () =>
+    renderToStaticMarkup(
+      createElement(InboxSources, { view, workspace, busy: false, submit: async () => true }),
+    );
+  assert.doesNotMatch(render(), /Allow checks for this DM/);
+  view.jobs.discord.repliesSince = 123;
+  assert.match(render(), /Allow checks for this DM/);
+  view.jobs.discord.contractAccess = { digest: workspace.digest, since: 200 };
+  assert.match(render(), /Stop DM checks/);
+  workspace.digest = 'b'.repeat(64);
+  assert.match(render(), /Source changed/);
+  view.paired = false;
+  assert.doesNotMatch(render(), /Stop DM checks|Allow checks for this DM/);
+});

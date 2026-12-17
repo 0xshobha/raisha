@@ -24,6 +24,7 @@ export type Routine = {
   period: number;
   failures: number;
   repliesSince?: number;
+  contractAccess?: { digest: string; since: number };
   replyStatus?: string;
   replyId?: string;
   schedule?: { time: string; weekdays: boolean };

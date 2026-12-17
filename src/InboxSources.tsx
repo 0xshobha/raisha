@@ -1,3 +1,4 @@
+import type { Workspace } from './workspace.ts';
 import { useState } from 'react';
 import { nextRunLabel, routineTime } from './time.ts';
 import { Cloud, Mail, MessagesSquare, Send, Hash, KeyRound } from 'lucide-react';
@@ -358,13 +359,23 @@ function Settings({
     </form>
   );
 }
-export function InboxSources({ view, submit, busy }: { view: AgendaView; submit: Submit; busy: boolean }) {
+export function InboxSources({
+  view,
+  submit,
+  busy,
+  workspace,
+}: {
+  workspace?: Workspace;
+  view: AgendaView;
+  submit: Submit;
+  busy: boolean;
+}) {
   const [form, choose] = useState<Feed>();
   return (
     <>
       <p>
-        Turn your starred mail and private messages into local tasks. Replies are optional. Messages cannot
-        run code or start a model.
+        Turn your starred mail and private messages into local tasks. Replies and local checks are optional.
+        Messages cannot edit files or start a model.
       </p>
       {!view.vault ? (
         <div className="pairing">
@@ -460,6 +471,52 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
                     Replies on · Send !tasks for references, !plan for focus blocks or !voice plan for
                     audio. Use !help to manage tasks from this DM. Titles stay private.
                   </p>
+                )}
+                {job.repliesSince && workspace && (
+                  <details>
+                    <summary>
+                      Local checks ·{' '}
+                      {job.contractAccess
+                        ? job.contractAccess.digest === workspace.digest
+                          ? 'On'
+                          : 'Source changed'
+                        : 'Off'}
+                    </summary>
+                    <p>
+                      Send !check or !voice check to run the approved contract in a sandbox. Only case
+                      counts return to this DM. Requests expire after 15 minutes.
+                    </p>
+                    {workspace.digest && (
+                      <p>
+                        {workspace.sample ? 'Sample' : 'Current contract'} · {workspace.source} ·{' '}
+                        {workspace.cases} cases · <code>{workspace.digest.slice(0, 10)}</code>
+                      </p>
+                    )}
+                    {job.contractAccess && job.contractAccess.digest !== workspace.digest && (
+                      <p>Checks are on hold. Stop access before approving new files.</p>
+                    )}
+                    {!job.contractAccess && (!workspace.digest || !workspace.sandbox) && (
+                      <p>Check the source and sandbox in Workspace.</p>
+                    )}
+                    <div className="routine-actions">
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          (!job.contractAccess && (active || !workspace.digest || !workspace.sandbox))
+                        }
+                        onClick={() =>
+                          submit({
+                            action: 'contractAccess',
+                            feed,
+                            digest: job.contractAccess ? null : workspace.digest,
+                          })
+                        }
+                      >
+                        {job.contractAccess ? 'Stop DM checks' : 'Allow checks for this DM'}
+                      </button>
+                    </div>
+                  </details>
                 )}
                 {job.replyStatus && <p role="status">{job.replyStatus}</p>}
               </>

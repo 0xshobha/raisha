@@ -622,7 +622,7 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
         <section className="day-narrow">
           <h1>Connections</h1>
           {page.startsWith('connections/failed') && !view.connected.gmail && <GoogleNotice page={page} />}
-          <InboxSources {...{ view, busy, submit }} />
+          <InboxSources {...{ view, busy, submit }} workspace={d} />
         </section>
       ) : page === 'routines' ? (
         <section className="day-narrow">
