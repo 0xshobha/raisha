@@ -17,7 +17,7 @@ import { inboxTransport, InboxFault } from './inbox-fault.ts';
 import { sendReply, type Bot } from './dm.ts';
 import { remind } from './reminder.ts';
 import { findSlackDm, findTelegramOwner, readChat, validateChat, verifyChat } from './chat.ts';
-import { exchange, readGmail, verifyGmail, startGoogle, type Client } from './gmail.ts';
+import { exchange, gmailPage, verifyGmail, startGoogle, type Client } from './gmail.ts';
 
 const chat = z
   .object({ token: z.string().trim(), channel: z.string().trim(), owner: z.string().trim() })
@@ -229,6 +229,7 @@ export class Connections {
     feed: Feed,
     previous?: { cursor: string; bound: string; draining?: boolean },
     signal?: AbortSignal,
+    mail?: { older: boolean; known: (hash: string) => boolean },
   ) {
     const send = inboxTransport(this.send, signal);
     const raw = this.read(feed),
@@ -244,29 +245,30 @@ export class Connections {
       if (this.read(feed) !== raw) throw Error('Account changed');
       return { cursor, bound, items: [], more: false };
     }
-    const result =
-      feed === 'gmail'
-        ? {
-            items: await readGmail(
-              google.parse({ id: cfg.id, secret: cfg.secret, email: cfg.email }),
-              grant.parse(cfg).refresh,
-              send,
-            ),
-            cursor: '',
-          }
-        : await readChat(feed, chat.parse(cfg), cursor, send);
-    signal?.throwIfAborted();
-    if (this.read(feed) !== raw) throw Error('Account changed');
     const scope =
       feed === 'gmail'
         ? cfg.email.toLowerCase()
         : [cfg.channel, cfg.owner, feed === 'telegram' ? cfg.token.split(':')[0] : ''].join('-');
+    const fingerprint = (id: string) => digest(JSON.stringify([feed, scope, id]));
+    if (mail?.older && (feed !== 'gmail' || !cursor)) throw new InboxFault('page');
+    const result =
+      feed === 'gmail'
+        ? await gmailPage(
+            google.parse({ id: cfg.id, secret: cfg.secret, email: cfg.email }),
+            grant.parse(cfg).refresh,
+            send,
+            mail?.older ? cursor : '',
+            (id) => !!mail?.known(fingerprint(id)),
+          )
+        : await readChat(feed, chat.parse(cfg), cursor, send);
+    signal?.throwIfAborted();
+    if (this.read(feed) !== raw) throw Error('Account changed');
     return {
       cursor: result.cursor,
       ...('more' in result && result.more ? { more: true } : {}),
       bound,
       items: result.items.map((m): { id: string; text: string; sent?: number } => ({
-        id: digest(JSON.stringify([feed, scope, m.id])),
+        id: fingerprint(m.id),
         text: m.text.trim().slice(0, 280),
         sent:
           feed === 'discord'

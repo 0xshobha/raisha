@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 const messages = {
+  page: 'Gmail could not continue this page. Choose Import now to refresh the starred list.',
   temporary: 'The provider is temporarily unavailable.',
   access: 'Access was denied. Check permissions or reconnect the account.',
   configuration: 'Check the account and channel settings before retrying.',

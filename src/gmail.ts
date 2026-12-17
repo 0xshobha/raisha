@@ -143,15 +143,27 @@ export async function readGmail(
   refresh: string,
   send: typeof fetch = fetch,
 ): Promise<{ id: string; text: string }[]> {
+  return (await gmailPage(client, refresh, send)).items;
+}
+
+export async function gmailPage(
+  client: Client,
+  refresh: string,
+  send: typeof fetch,
+  page = '',
+  known?: (id: string) => boolean,
+) {
   const access = await refreshAccess(client, refresh, send);
-  const listRes = await send(
-    'https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=STARRED&maxResults=12',
-    {
-      redirect: 'error',
-      signal: AbortSignal.timeout(7000),
-      headers: { Authorization: `Bearer ${access}` },
-    },
-  );
+  const query = new URLSearchParams({ labelIds: 'STARRED', maxResults: '12' });
+  if (page) query.set('pageToken', page);
+  const listRes = await send('https://gmail.googleapis.com/gmail/v1/users/me/messages?' + query, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(7000),
+    headers: { Authorization: `Bearer ${access}` },
+  }).catch((error) => {
+    if (page && error instanceof InboxFault && error.kind === 'configuration') throw new InboxFault('page');
+    throw error;
+  });
 
   if (!listRes.ok) {
     throw new Error('Failed to list messages');
@@ -159,6 +171,7 @@ export async function readGmail(
 
   const listData = await providerJson(listRes);
   const listSchema = z.object({
+    nextPageToken: z.string().max(4096).optional(),
     resultSizeEstimate: z.number().int().nonnegative().optional(),
     messages: z
       .array(
@@ -174,6 +187,9 @@ export async function readGmail(
   const listParsed = listSchema.parse(listData);
   if (!listParsed.messages && listParsed.resultSizeEstimate !== 0) throw new InboxFault('configuration');
   const messages = listParsed.messages || [];
+  const cursor = listParsed.nextPageToken ?? '';
+  if (page && page === cursor) throw new InboxFault('page');
+  const requested = new Set<string>();
 
   const results: { id: string; text: string }[] = [];
 
@@ -182,6 +198,8 @@ export async function readGmail(
       .string()
       .regex(/^[a-zA-Z0-9_-]{1,120}$/)
       .parse(msg.id);
+    if (known?.(msgId) || requested.has(msgId)) continue;
+    requested.add(msgId);
     const msgRes = await send(
       `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msgId}?format=metadata&metadataHeaders=Subject&fields=id,labelIds,payload(headers)`,
       {
@@ -224,7 +242,7 @@ export async function readGmail(
     results.push({ id: msgId, text });
   }
 
-  return results;
+  return { items: results, cursor };
 }
 
 async function verifyProfileEmail(accessToken: string, expectedEmail: string, send: typeof fetch) {

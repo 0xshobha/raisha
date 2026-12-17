@@ -1134,3 +1134,89 @@ test('Slack catches up after an empty initial DM without skipping older pages ac
   assert.equal(q.requests.at(-1)!.get('oldest'), '106.000000');
   assert.equal(q.replies.length, 1);
 });
+
+test('Gmail older pages require pairing, preserve recent polling and never refetch saved subjects', async (t) => {
+  const profile = { emailAddress: 'user@example.org' };
+  const pages: (string | null)[] = [],
+    subjects: string[] = [];
+  const token = 'private/page+two=';
+  const next = 'private/page+three=';
+  const info = (id: string) => ({ id, threadId: id });
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    const { pathname, searchParams } = new URL(input);
+    if (pathname === '/token')
+      return Response.json({
+        scope: 'https://www.googleapis.com/auth/gmail.metadata',
+        access_token: 'test-access',
+        refresh_token: 'test-refresh',
+      });
+    if (pathname.endsWith('/profile')) return Response.json(profile);
+    if (pathname.endsWith('/messages')) {
+      assert.equal(searchParams.get('labelIds'), 'STARRED');
+      assert.equal(searchParams.get('maxResults'), '12');
+      const page = searchParams.get('pageToken');
+      pages.push(page);
+      if (page === next) return new Response(null, { status: 400 });
+      if (page === token)
+        return Response.json({ messages: [info('a'), info('b'), info('b')], nextPageToken: next });
+      return Response.json({ messages: [info('a')], nextPageToken: token });
+    }
+    const id = pathname.split('/').at(-1)!;
+    assert.equal(searchParams.get('format'), 'metadata');
+    assert.equal(searchParams.get('metadataHeaders'), 'Subject');
+    subjects.push(id);
+    return Response.json({
+      id,
+      labelIds: ['STARRED'],
+      payload: { headers: [{ name: 'Subject', value: 'task ' + id }] },
+    });
+  });
+  const { post, dir, origin } = await webAgenda(t, 'older-gmail');
+  const older = { action: 'olderGmail' };
+  assert.equal((await post(older)).code, 401);
+  const { cookie } = await post({ action: 'pair', key: readFileSync(join(dir, 'pair'), 'utf8') });
+  const consent = await post(
+    {
+      action: 'connect',
+      feed: 'gmail',
+      config: {
+        id: 'desktop.apps.googleusercontent.com',
+        secret: 'test-only',
+        email: profile.emailAddress,
+      },
+    },
+    cookie,
+  );
+  const state = new URL(JSON.parse(consent.body).url).searchParams.get('state');
+  assert.equal(
+    (await post(undefined, cookie, origin, '/connect/google?code=test&state=' + state)).location,
+    '/#connections',
+  );
+  const send = async (body: object) => {
+    const res = await post(body, cookie);
+    assert.equal(res.code, 200);
+    assert.doesNotMatch(res.body, /private\/page|test-refresh|test-access/);
+    return JSON.parse(res.body);
+  };
+  assert.equal((await post(older, cookie)).code, 409);
+  assert.equal((await post({ ...older, pageToken: 'from-browser' }, cookie)).code, 400);
+  await send(job('gmail', 'enable'));
+  const first = await send(job('gmail'));
+  assert.equal(first.olderGmail, true);
+  assert.equal(first.tasks.length, 1);
+  await send(older);
+  const second = await send({ action: 'read' });
+  assert.equal(second.tasks.length, 2);
+  assert.equal(second.jobs.gmail.next, first.jobs.gmail.next);
+  assert.equal(second.olderGmail, true);
+  await send(job('gmail'));
+  await send(older);
+  const expired = await send({ action: 'read' });
+  assert.equal(expired.olderGmail, false);
+  assert.equal(expired.jobs.gmail.enabled, true);
+  assert.match(expired.jobs.gmail.error, /Import now/);
+  assert.equal((await send(job('gmail'))).olderGmail, true);
+  assert.deepEqual(pages, [null, token, null, next, null]);
+  assert.deepEqual(subjects, ['a', 'b']);
+  assert.equal((await send({ action: 'disconnect', feed: 'gmail' })).olderGmail, false);
+});

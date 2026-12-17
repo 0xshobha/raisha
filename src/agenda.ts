@@ -314,7 +314,7 @@ export class Agenda {
     });
   }
   view(paired = false): AgendaView {
-    const { tasks, history, jobs, alertChat, verifiedChat } = this.state();
+    const { tasks, history, jobs, alertChat, verifiedChat, previous } = this.state();
     const advice = jobs.plan;
     if (advice.result) {
       const at = this.clock();
@@ -342,6 +342,7 @@ export class Agenda {
       beat: this.beat,
       model: !!process.env.GEMINI_API_KEY,
       connected: this.vault.status(),
+      olderGmail: paired && !!previous.gmail?.cursor,
       desktopSaved: paired && this.vault.desktopSaved,
       alerts: { verified: !!verifiedChat, enabled: !!alertChat, latest: latest && { ...latest } },
       vault: this.vault.available,
@@ -470,7 +471,7 @@ export class Agenda {
       return { s, id: j.lease.id };
     });
   }
-  private async execute(kind: Job, s: State, signal: AbortSignal): Promise<Result> {
+  private async execute(kind: Job, s: State, signal: AbortSignal, older: boolean): Promise<Result> {
     if (kind === 'check') {
       const scope = target();
       if (scope.digest !== s.digest) throw Error('Changed contract');
@@ -493,9 +494,17 @@ export class Agenda {
       ].join(' · ');
       return { detail: [detail, incompleteImports(s, at), this.overnight(at)].filter(Boolean).join('. ') };
     }
-    return { detail: '', batch: await this.vault.poll(kind, s.previous[kind], signal) };
+    const mail =
+      kind === 'gmail'
+        ? { older, known: (hash: string) => !!this.db.prepare('SELECT 1 FROM seen WHERE id=?').get(hash) }
+        : undefined;
+    const batch = await this.vault.poll(kind, s.previous[kind], signal, mail);
+    const previous = s.previous.gmail;
+    if (kind === 'gmail' && !older && previous?.bound === batch.bound && previous.cursor && batch.cursor)
+      batch.cursor = previous.cursor;
+    return { detail: '', batch };
   }
-  private settle(kind: Job, id: string, result?: Result, error?: unknown) {
+  private settle(kind: Job, id: string, result?: Result, error?: unknown, older = false) {
     if (this.stopped) return;
     return this.transaction((s) => {
       const j = s.jobs[kind],
@@ -506,6 +515,12 @@ export class Agenda {
       if (cancelled) return;
       delete j.retryAt;
       delete j.check;
+      if (older && error instanceof InboxFault && error.kind === 'page') {
+        delete s.previous.gmail;
+        j.error = error.message;
+        log(s, { kind, at, detail: error.message });
+        return;
+      }
       if (error instanceof InboxFault) {
         const temporary = error.kind === 'temporary';
         if (!temporary) j.enabled = false;
@@ -549,7 +564,7 @@ export class Agenda {
       j.finished = at;
       j.failures = 0;
       delete j.error;
-      j.next = j.period === 1440 ? nextDaily(at, j.schedule) : at + j.period * minute;
+      if (!older) j.next = j.period === 1440 ? nextDaily(at, j.schedule) : at + j.period * minute;
       log(s, { kind, at, detail });
       return reply;
     });
@@ -684,25 +699,28 @@ export class Agenda {
       if (failure?.retryMs) j.retryAt = at + failure.retryMs;
     });
   }
-  startImport(kind: Feed) {
+  startImport(kind: Feed, older = false) {
+    if (older && (kind !== 'gmail' || !this.state().previous.gmail?.cursor)) throw new InboxFault('page');
     if (!this.vault.status()[kind]) throw Error('Connect first');
     const claimed = this.claim(kind, true);
     if (claimed)
-      void this.runClaimed(kind, claimed).catch(() => console.warn('Could not save the inbox result.'));
+      void this.runClaimed(kind, claimed, older).catch(() =>
+        console.warn('Could not save the inbox result.'),
+      );
   }
   private async run(kind: Job, manual = false) {
     const claimed = this.claim(kind, manual);
     if (claimed) await this.runClaimed(kind, claimed);
   }
-  private async runClaimed(kind: Job, claimed: { s: State; id: string }) {
+  private async runClaimed(kind: Job, claimed: { s: State; id: string }, older = false) {
     const controller = new AbortController();
     this.active.set(claimed.id, controller);
     try {
-      const result = await this.execute(kind, claimed.s, controller.signal);
-      const reply = this.settle(kind, claimed.id, result);
+      const result = await this.execute(kind, claimed.s, controller.signal, older);
+      const reply = this.settle(kind, claimed.id, result, undefined, older);
       if (reply && result.batch) await this.respond(kind as Bot, result.batch.bound, claimed.id, reply);
     } catch (error) {
-      this.settle(kind, claimed.id, undefined, error);
+      this.settle(kind, claimed.id, undefined, error, older);
     } finally {
       this.active.delete(claimed.id);
     }

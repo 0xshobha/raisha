@@ -262,6 +262,7 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: str
   }
   if (
     (app.needsPair() ||
+      action === 'olderGmail' ||
       action === 'sync' ||
       action === 'verify' ||
       action === 'discoverSlack' ||
@@ -303,6 +304,11 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: str
       }
     } else if (action === 'verify') {
       app.startCheck(sync.parse(body).feed);
+    } else if (action === 'olderGmail') {
+      z.object({ action: z.literal('olderGmail') })
+        .strict()
+        .parse(body);
+      app.startImport('gmail', true);
     } else if (action === 'sync') {
       app.startImport(sync.parse(body).feed);
     } else if (action === 'disconnect') {

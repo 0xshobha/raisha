@@ -499,6 +499,15 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
                     >
                       Import now
                     </button>
+                    {feed === 'gmail' && view.olderGmail && (
+                      <button
+                        type="button"
+                        disabled={busy || waiting || active}
+                        onClick={() => submit({ action: 'olderGmail' })}
+                      >
+                        Import next 12 starred
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy || (awaitingMessage && !job.enabled && !active)}

@@ -46,6 +46,7 @@ export type AgendaView = {
   vault: boolean;
   paired: boolean;
   desktopSaved: boolean;
+  olderGmail?: boolean;
   alerts: {
     verified: boolean;
     enabled: boolean;
