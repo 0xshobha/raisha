@@ -1,0 +1,34 @@
+{
+  "source": "estimate.mjs",
+  "fn": "estimateMinutes",
+  "cases": [
+    {
+      "input": 0,
+      "expected": 0
+    },
+    {
+      "input": 1,
+      "expected": 1
+    },
+    {
+      "input": 59,
+      "expected": 1
+    },
+    {
+      "input": 60,
+      "expected": 1
+    },
+    {
+      "input": 61,
+      "expected": 2
+    },
+    {
+      "input": 1800,
+      "expected": 30
+    },
+    {
+      "input": 3601,
+      "expected": 61
+    }
+  ]
+}
