@@ -55,13 +55,32 @@ export function context() {
     };
   }
 }
+export function checked(s: Shift): Shift {
+  if (s.state === 'queued' || s.state === 'running' || (!s.invalid && intact(s))) return s;
+  return {
+    ...s,
+    invalid: true,
+    state: 'held',
+    decision: 'Evidence changed. Start a new review.',
+    owner: undefined,
+    gate: undefined,
+    candidateGate: undefined,
+    patch: undefined,
+    hash: undefined,
+    after: undefined,
+    baseline: undefined,
+    regression: undefined,
+    review: undefined,
+    assessment: undefined,
+  };
+}
 export function overview(shifts: Shift[], active: string[]) {
   const current = context();
   const meta: Record<string, Meta> = {};
   for (const s of shifts) meta[s.id] = metadata(s.id);
   return {
     ...current,
-    shifts,
+    shifts: shifts.map(checked),
     meta,
     active,
     audits: audits(),

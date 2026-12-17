@@ -1,4 +1,4 @@
-import { canDecide, editMeta, overview } from './workspace.ts';
+import { canDecide, editMeta, overview, checked } from './workspace.ts';
 import { restrict } from './permission.ts';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { create } from './assignment.ts';
@@ -98,7 +98,11 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
       try {
         shift = create(jsonBody);
       } catch {
-        sendError(res, 400, 'Bad Request');
+        sendError(
+          res,
+          400,
+          'Check the request, issue link and authorized files. A changed target needs a fresh assignment.',
+        );
         return;
       }
 
@@ -113,7 +117,7 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
       const id = shiftGetMatch[1];
       try {
         const s = load(id);
-        sendJson(res, 200, s);
+        sendJson(res, 200, checked(s));
       } catch {
         sendError(res, 404, 'Not Found');
       }
@@ -185,6 +189,7 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
     if (method === 'POST' && actionMatch) {
       const id = actionMatch[1];
       const action = actionMatch[2];
+      req.setEncoding('utf8');
 
       let bodyStr = '';
       let bodyBytes = 0;

@@ -20,7 +20,32 @@ export interface Audit {
   }[];
 }
 
+const order = [
+  'baseline',
+  'input.started',
+  'input.finished',
+  'inspect.started',
+  'inspect.finished',
+  'verify.started',
+  'investigation',
+  'verification',
+  'verify.finished',
+  'review.started',
+  'review.finished',
+  'final.started',
+  'final.finished',
+  'review',
+];
 interface LogRow {
+  baseRevision?: string;
+  digest?: string;
+  hash?: string;
+  intervalMs?: number;
+  step?: string;
+  detail?: string;
+  assessment?: string;
+  review?: string;
+  inputs?: number;
   at?: string;
   elapsedMs?: number;
   session?: string;
@@ -117,6 +142,16 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
     out.status = 'interrupted';
     return out;
   };
+  if (
+    first.intervalMs !== 900000 ||
+    !/^[a-f0-9]{40}$/.test(first.baseRevision ?? '') ||
+    ![first.digest, first.hash].every((x) => /^[a-f0-9]{64}$/.test(x ?? ''))
+  )
+    return reject();
+  const used = new Set<string>();
+  let run = '',
+    stage = 0;
+  let baseline: LogRow | undefined;
   for (const row of rows) {
     if (
       !row?.at ||
@@ -124,6 +159,7 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
       row.session !== out.session ||
       row.pass !== out.passes ||
       typeof row.elapsedMs !== 'number' ||
+      !Number.isSafeInteger(row.elapsedMs) ||
       row.elapsedMs < elapsed ||
       row.event === 'interrupted'
     )
@@ -134,11 +170,43 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
     previous = at;
     elapsed = row.elapsedMs;
     out.last = row.at;
-    if (row.event === 'verification') {
+    if (row === first) continue;
+    if (row.event !== 'finished') {
+      if (out.passes >= 29) return reject();
+      let action = row.event;
+      if (row.event === 'omega') {
+        const match =
+          typeof row.detail === 'string' &&
+          /^workflow\.step\.(started|finished) · (workflow_run_[a-f0-9-]+) · /.exec(row.detail);
+        if (!match) return reject();
+        if (!run) {
+          run = match[2];
+          if (used.has(run)) return reject();
+          used.add(run);
+        }
+        if (run !== match[2]) return reject();
+        action = row.step + '.' + match[1];
+      }
+      if (order[stage++] !== action) return reject();
+    }
+    if (row.event === 'baseline') {
+      const delay = elapsed - out.passes * 900000;
+      if (
+        delay < 0 ||
+        delay > 315000 ||
+        row.fromSeconds !== out.tested ||
+        row.toSeconds !== out.tested + 299
+      )
+        return reject();
+      baseline = row;
+    } else if (row.event === 'investigation') {
+      if (typeof row.assessment !== 'string' || !row.assessment.trim()) return reject();
+    } else if (row.event === 'verification') {
       const original = row.baseline?.misses,
         candidate = row.candidate?.misses;
       if (
         pending ||
+        original !== baseline?.baseline?.misses ||
         out.passes >= 29 ||
         row.fromSeconds !== out.tested ||
         row.toSeconds !== out.tested + 299 ||
@@ -155,7 +223,10 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
         candidate: candidate!,
       };
     } else if (row.event === 'review') {
-      if (!pending) return reject();
+      if (!pending || typeof row.review !== 'string' || !row.review.trim()) return reject();
+      stage = 0;
+      run = '';
+      baseline = undefined;
       out.intervals.push(pending);
       out.passes++;
       out.tested += 300;
@@ -167,6 +238,8 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
         row !== rows.at(-1) ||
         out.passes !== 29 ||
         row.passes !== 29 ||
+        row.inputs !== 8700 ||
+        stage !== 0 ||
         elapsed < 25200000 ||
         at - start < 25200000
       )

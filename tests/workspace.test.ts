@@ -92,21 +92,42 @@ test('partial log, stalled log, gaps, and terminal pass are distinguished', () =
       }) + '\n'
     );
   }
-  let text = row(0, 'start');
+  let text = row(0, 'start', {
+    baseRevision: 'c'.repeat(40),
+    digest: 'd'.repeat(64),
+    hash: 'e'.repeat(64),
+    intervalMs: 900000,
+  });
   for (let pass = 0; pass < 29; pass++) {
+    const step = (name: string, state: string) =>
+      row(pass, 'omega', {
+        step: name,
+        detail: 'workflow.step.' + state + ' · workflow_run_' + pass + ' · unit test',
+      });
+    const pair = (name: string) => step(name, 'started') + step(name, 'finished');
+    text += row(pass, 'baseline', {
+      fromSeconds: pass * 300,
+      toSeconds: pass * 300 + 299,
+      baseline: { misses: 100 },
+    });
+    text +=
+      pair('input') +
+      pair('inspect') +
+      step('verify', 'started') +
+      row(pass, 'investigation', { assessment: 'fixture' });
     text += row(pass, 'verification', {
       fromSeconds: pass * 300,
       toSeconds: pass * 300 + 299,
       baseline: { misses: 100 },
       candidate: { misses: 1 },
     });
-    text += row(pass, 'omega', { detail: 'ignored' });
+    text += step('verify', 'finished') + pair('review') + pair('final');
     if (!pass) {
       writeFileSync(path, text + '{');
       assert.equal(audits(home, start)[0].tested, 0);
       assert.equal(audits(home, start + 1300000)[0].status, 'stalled');
     }
-    text += row(pass, 'review');
+    text += row(pass, 'review', { review: 'fixture' });
   }
   const end = start + 25200000;
   writeFileSync(path, text);
@@ -118,6 +139,7 @@ test('partial log, stalled log, gaps, and terminal pass are distinguished', () =
       pass: 29,
       event: 'finished',
       passes: 29,
+      inputs: 8700,
       at: new Date(end).toISOString(),
       elapsedMs: 25200000,
     }) + '\n';
@@ -126,6 +148,28 @@ test('partial log, stalled log, gaps, and terminal pass are distinguished', () =
   assert.equal(a.status, 'complete');
   assert.equal(a.tested, 8700);
   assert.equal(a.candidateMisses, 29);
-  writeFileSync(path, text.replace(row(2, 'review'), '') + finish);
+  writeFileSync(path, text.replace(row(2, 'review', { review: 'fixture' }), '') + finish);
   assert.equal(audits(home, end)[0].status, 'interrupted');
+  for (const changed of [
+    text.replace('workflow_run_1 ', 'workflow_run_0 '),
+    text.replace('inspect', 'missing'),
+    text.replace('fixture', ''),
+  ]) {
+    writeFileSync(path, changed + finish);
+    assert.equal(audits(home, end)[0].status, 'interrupted');
+  }
+  writeFileSync(path, text + finish.replace('8700', '8600'));
+  assert.equal(audits(home, end)[0].status, 'interrupted');
+});
+
+test('a modified completed snapshot loses its measurements and recorded voice', async () => {
+  const s = await work(create(local).id);
+  s.review = 'Complete';
+  await voice(s);
+  appendFileSync(join(folder(s.id), 'original', s.source), '// drift');
+  const view = overview([s], []).shifts[0];
+  assert.ok(view.invalid);
+  assert.equal(view.baseline, undefined);
+  assert.equal(view.review, undefined);
+  assert.throws(() => voice(s), /No completed briefing/);
 });
