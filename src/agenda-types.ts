@@ -31,6 +31,7 @@ export type Routine = {
   finished?: number;
   result?: string;
   planBasis?: string;
+  awaitingImportsUntil?: number;
   error?: string;
   retryAt?: number;
   check?: { at: number; error?: string };

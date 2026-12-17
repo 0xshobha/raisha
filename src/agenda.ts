@@ -31,6 +31,7 @@ import { contractCheck } from './contract-check.ts';
 
 const minute = 60000;
 const leaseLength = 3 * minute;
+const catchupWindow = 30 * minute;
 const unconfirmed = 'Reply unconfirmed. Check your DM. No automatic resend.';
 const kinds = ['brief', 'plan', 'check', ...feeds] as const;
 const input = {
@@ -112,6 +113,48 @@ function incompleteImports(s: State, now: number) {
   return pending.length
     ? 'Incomplete imports · ' + pending.map((f) => names[f]).join(', ') + '. Check Connections'
     : '';
+}
+// Pending follow-ups keep the next regular appointment. Every worker rechecks
+// the inbox state inside the same transaction that takes the daily lease.
+function dailyReady(s: State, kind: Job, now: number) {
+  if (kind !== 'plan' && kind !== 'brief') return false;
+  const job = s.jobs[kind];
+  return !!job.awaitingImportsUntil && (now >= job.awaitingImportsUntil || !incompleteImports(s, now));
+}
+
+function cancelWait(job: Routine) {
+  if (!job.awaitingImportsUntil) return;
+  delete job.awaitingImportsUntil;
+  delete job.error;
+}
+
+function waitForInboxes(s: State, kind: 'brief' | 'plan', now: number) {
+  const job = s.jobs[kind];
+  const regular = job.next <= now;
+  if (job.awaitingImportsUntil) {
+    const expired = now >= job.awaitingImportsUntil;
+    if (!regular && !expired && incompleteImports(s, now)) return true;
+    cancelWait(job);
+    if (expired && !regular) {
+      const detail =
+        kind === 'plan'
+          ? 'Plan skipped. Imports did not finish in time. Run manually when ready.'
+          : 'Briefing is partial. Refresh it when imports finish.';
+      job.error = detail;
+      log(s, { kind, at: now, detail });
+      return true;
+    }
+  }
+  const warning = incompleteImports(s, now);
+  if (!warning) return false;
+  job.awaitingImportsUntil = Math.min(now + catchupWindow, morning(now, 0), nextDaily(now, job.schedule));
+  if (kind === 'brief') return false;
+  job.next = nextDaily(now, job.schedule);
+  job.error = warning + '. Scheduled plan waiting.';
+  delete job.result;
+  delete job.planBasis;
+  log(s, { kind, at: now, detail: job.error });
+  return true;
 }
 function routine(next: number, period: number, enabled = false): Routine {
   return { next, period, enabled, failures: 0 };
@@ -367,6 +410,13 @@ export class Agenda {
       const lease = s.jobs[feed].lease;
       if (lease) this.active.get(lease.id)?.abort();
       this.vault.disconnect(feed);
+      for (const kind of ['plan', 'brief'] as const) {
+        const job = s.jobs[kind];
+        if (!job.awaitingImportsUntil) continue;
+        cancelWait(job);
+        job.error = 'Follow-up cancelled after disconnect. Run manually when ready.';
+        log(s, { kind, at: this.clock(), detail: job.error });
+      }
       if (feed === 'telegram') {
         delete s.alertChat;
         delete s.verifiedChat;
@@ -383,6 +433,7 @@ export class Agenda {
         const j = s.jobs[c.job],
           now = this.clock();
         if (j.lease && j.lease.until > now) throw Error('Already working');
+        cancelWait(j);
         j.schedule = { time: c.time, weekdays: c.weekdays };
         j.next = nextDaily(now, j.schedule);
       });
@@ -444,6 +495,7 @@ export class Agenda {
     this.transaction((s) => {
       const j = s.jobs[kind];
       if (c.op === 'pause') {
+        cancelWait(j);
         j.enabled = false;
         if (j.lease) {
           j.lease.cancelled = true;
@@ -470,7 +522,7 @@ export class Agenda {
         if (manual) throw new InboxFault('temporary', j.retryAt - now);
         return;
       }
-      if (!manual && (!j.enabled || now < j.next)) return;
+      if (!manual && (!j.enabled || (now < j.next && !dailyReady(s, kind, now)))) return;
       if (j.lease && j.lease.until > now) {
         if (manual) throw Error('Already working');
         return;
@@ -495,8 +547,16 @@ export class Agenda {
         }
       }
       if (!manual && j.schedule?.weekdays && weekend(now)) {
+        cancelWait(j);
         j.next = nextDaily(now, j.schedule);
         return;
+      }
+      if (kind === 'plan' || kind === 'brief') {
+        if (manual) cancelWait(j);
+        else if (waitForInboxes(s, kind, now)) return;
+        // Preserve a due marker until settlement so a crash during a deferred
+        // claim still enters the existing interrupted-work recovery path.
+        if (!manual) j.next = Math.min(j.next, now);
       }
       j.lease = {
         id: randomUUID(),
@@ -517,7 +577,10 @@ export class Agenda {
       const at = this.clock();
       const counts = workload(s.tasks, at);
       if (kind === 'plan')
-        return { basis: planBasis(counts, at), detail: await this.planner(counts, signal) };
+        return {
+          basis: planBasis(counts, at),
+          detail: [incompleteImports(s, at), await this.planner(counts, signal)].filter(Boolean).join('. '),
+        };
       const { open, due, priority, reviews } = counts;
       const detail = [
         open + (open === 1 ? ' open task' : ' open tasks'),
@@ -818,7 +881,16 @@ export class Agenda {
       const job = snapshot.jobs[kind];
       return job.enabled && job.next <= now && (job.retryAt ?? 0) <= now && (job.lease?.until ?? 0) <= now;
     };
-    const daily = () => Promise.all((['brief', 'plan'] as const).filter(due).map((k) => this.run(k)));
+    const daily = () => {
+      const waiting = snapshot.jobs.brief.awaitingImportsUntil || snapshot.jobs.plan.awaitingImportsUntil;
+      const current = waiting ? this.state() : snapshot,
+        at = this.clock();
+      return Promise.all(
+        (['brief', 'plan'] as const)
+          .filter((kind) => due(kind) || (current.jobs[kind].enabled && dailyReady(current, kind, at)))
+          .map((kind) => this.run(kind)),
+      );
+    };
     const imports = feeds.filter(due).map((k) => this.run(k));
     await Promise.all([
       this.reminders(now, snapshot),

@@ -34,10 +34,11 @@ export function routineTime(at: number) {
 
 export function nextRunAt(job: Routine, now: number) {
   if (!job.enabled || (job.lease && job.lease.until > now)) return;
-  return Math.max(job.next, job.retryAt ?? 0);
+  return Math.max(job.awaitingImportsUntil ?? job.next, job.retryAt ?? 0);
 }
 export function nextRunLabel(job: Routine, now: number) {
   const at = nextRunAt(job, now);
   if (at === undefined) return '';
+  if (job.awaitingImportsUntil) return 'Waiting for imports until ' + routineTime(job.awaitingImportsUntil);
   return at <= now ? 'Due now' : 'Next ' + routineTime(at);
 }
