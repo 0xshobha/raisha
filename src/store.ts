@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -19,6 +19,7 @@ export type Shift = {
   baseline?: Reading[];
   after?: Reading[];
   gate?: Awaited<ReturnType<typeof checkGate>>;
+  candidateGate?: Awaited<ReturnType<typeof checkGate>> & { revision: string; branch: string };
   assessment?: string;
   review?: string;
   patch?: string;
@@ -108,7 +109,7 @@ export function record(s: Shift, step: string, detail: string): void {
   s.events.push({
     at: new Date().toISOString(),
     step,
-    detail
+    detail,
   });
   save(s);
 }
