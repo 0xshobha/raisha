@@ -487,3 +487,39 @@ test('Slack discovery narrows multiple DMs only when the known member is an exac
   await assert.rejects(findSlackDm(token, send(), 'U413'), { kind: 'nochat' });
   await assert.rejects(findSlackDm(token, send(), 'U41'), { kind: 'recipient' });
 });
+
+test('an empty Slack DM never sends a placeholder timestamp to the history API', async () => {
+  const cfg = { token: 'xoxb-test-only', owner: 'U42', channel: 'D42' };
+  const info = { ok: true, channel: { id: 'D42', user: 'U42', is_im: true } };
+  const auth = { ok: true, bot_id: 'B42' };
+  const empty = { ok: true, messages: [] };
+  const first = { ts: '1234567890.100000', type: 'message', user: 'U42', text: 'Prepare notes' };
+  const { send, calls } = queue(
+    auth,
+    info,
+    empty,
+    info,
+    empty,
+    auth,
+    info,
+    { ok: true, messages: [first] },
+    info,
+    empty,
+  );
+  const batch = await readChat('slack', cfg, '', send);
+  assert.equal(batch.cursor, '');
+  const recovered = await readChat('slack', cfg, '0.000000', send);
+  assert.equal(recovered.cursor, '');
+  const next = await readChat('slack', cfg, recovered.cursor, send);
+  assert.equal(next.items[0].text, first.text);
+  assert.equal(next.cursor, first.ts);
+  assert.equal((await readChat('slack', cfg, next.cursor, send)).cursor, first.ts);
+  const stamps = calls
+    .filter((c) => c.url.includes('conversations.history'))
+    .map((c) => new URL(c.url).searchParams.get('oldest'));
+  assert.deepEqual(stamps, [null, null, null, first.ts]);
+  await assert.rejects(
+    readChat('slack', cfg, first.ts, queue(info, { ok: false, error: 'invalid_ts_oldest' }).send),
+    { kind: 'configuration' },
+  );
+});

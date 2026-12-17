@@ -89,7 +89,19 @@ export function checkSlack(data: unknown) {
   if (['ratelimited', 'internal_error', 'request_timeout', 'service_unavailable'].includes(code))
     throw new InboxFault('temporary');
   if (code === 'missing_scope') throw new InboxFault('scopes');
-  throw new InboxFault(code === 'channel_not_found' ? 'configuration' : 'access');
+  if (
+    [
+      'invalid_auth',
+      'not_authed',
+      'account_inactive',
+      'token_revoked',
+      'token_expired',
+      'not_allowed_token_type',
+      'org_login_required',
+    ].includes(code)
+  )
+    throw new InboxFault('access');
+  throw new InboxFault('configuration');
 }
 export function inboxTransport(send: typeof fetch, signal?: AbortSignal): typeof fetch {
   return async (input, init) => {

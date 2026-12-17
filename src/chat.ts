@@ -315,7 +315,8 @@ async function readSlack(cfg: ChatConfig, cursor: string, read: Reader): Promise
   await slackDm(cfg, read, !cursor);
   const { token, channel, owner } = cfg;
   const auth = 'Bearer ' + token;
-  const [oldest, high, before] = cursor.split('|');
+  // Older installs stored a zero marker for an empty first page. It is not a Slack timestamp.
+  const [oldest, high, before] = (cursor === '0.000000' ? '' : cursor).split('|');
   const query = new URLSearchParams({ limit: '15', channel });
   if (oldest) query.set('oldest', oldest);
   if (before) query.set('latest', before);
@@ -336,5 +337,5 @@ async function readSlack(cfg: ChatConfig, cursor: string, read: Reader): Promise
     if (!minimum || minimum === before) throw Error('Slack pagination stalled');
     return { items, cursor: [oldest, newest, minimum].join('|') };
   }
-  return { items, cursor: newest };
+  return { items, cursor: newest === '0.000000' ? '' : newest };
 }
