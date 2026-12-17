@@ -9,3 +9,6 @@
 /dist
 /coverage
 /.raisha/
+
+# Raw runs need an intentional privacy review before publication.
+/runs/*.jsonl

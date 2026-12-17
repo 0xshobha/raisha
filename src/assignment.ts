@@ -1,0 +1,50 @@
+import {randomBytes,createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {mkdirSync,writeFileSync,realpathSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {z} from 'zod';
+import {filesAt} from './repair.ts';
+import {ConfigSchema} from './probe.ts';
+import {folder,record,type Shift} from './store.ts';
+
+export const assignment=z.object({
+  question:z.string().trim().min(5).max(600),
+  mode:z.enum(['local','inspect','repair']),
+  parent:z.string().regex(/^[a-f0-9]{16}$/).optional(),
+}).strict();
+
+function git(cwd:string,...args:string[]) {
+  return execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:3000}).trim();
+}
+
+export function target() {
+  const dir=realpathSync(resolve(process.env.RAISHA_TARGET || 'sample'));
+  const files=filesAt(dir);
+  if(files.size>30 || [...files.keys()].some(n=> !/^(contract\.md|cases\.json|[\w.-]+\.mjs)$/.test(n)) ||
+    files.has('regression.test.mjs') || !files.has('contract.md')) throw new Error('Invalid contract directory.');
+  const config=ConfigSchema.parse(JSON.parse(files.get('cases.json')?.toString() || '{}'));
+  if(!files.has(config.source) || config.source.endsWith('.test.mjs'))throw new Error('Check the authorized source file.');
+  const hash=createHash('sha256');
+  for(const [name,buf] of files)hash.update(JSON.stringify([name,buf.length])).update(buf);
+  let revision='';
+  try {
+    if(!git(dir,'status','--porcelain','--untracked-files=all','--','.')){
+      git(dir,'ls-files','--error-unmatch','--',...files.keys());
+      revision=git(dir,'rev-parse','HEAD');
+    }
+  } catch { /* A standalone folder has no verifiable Git revision. */ }
+  return {files,config,revision,digest:hash.digest('hex'),sample:dir===realpathSync('sample')};
+}
+
+export function create(input:unknown):Shift {
+  const request=assignment.parse(input);
+  const {files,config,revision,digest,sample}=target();
+  const id=randomBytes(8).toString('hex');
+  const original=join(folder(id),'original');
+  mkdirSync(original,{recursive:true,mode:0o700});
+  for (const [name,data] of files) writeFileSync(join(original,name),data,{flag:'wx',mode:0o600,flush:true});
+  const now=new Date().toISOString();
+  const s:Shift={...request,id,sample,createdAt:now,updatedAt:now,digest,revision,source:config.source,state:'queued',events:[]};
+  record(s,'scope',`Snapshot saved. ${s.mode==='repair' ? 'Isolated proposal allowed for '+s.source : 'Read only'}.`);
+  return s;
+}
