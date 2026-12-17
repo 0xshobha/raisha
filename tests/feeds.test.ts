@@ -155,7 +155,7 @@ test('Discord catches up after the first poll finds an empty DM', async () => {
     [null, '0', messages[49].id, messages[59].id],
   );
   assert.deepEqual(
-    [...first.items, ...last.items].map((m) => m.id).sort(),
+    [...first.items, ...last.items].map((m) => m.id),
     messages.map((m) => m.id),
   );
 });

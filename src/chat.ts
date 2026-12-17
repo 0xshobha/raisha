@@ -310,6 +310,8 @@ export async function readChat(
       if (m.author.id === owner && !m.author.bot && m.content.trim())
         items.push({ id: m.id, text: m.content });
     }
+    // Discord returns newest first. The agenda prepends each task, so insert the oldest first.
+    items.reverse();
     // Only the first read requests recent history. An empty first page still starts forward paging.
     return { items, cursor: String(newest) };
   }

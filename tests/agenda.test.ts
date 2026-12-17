@@ -136,6 +136,56 @@ test('a lost worker lease expires and cannot overwrite the recovered batch', asy
   assert.equal(b.view().tasks.length, 1);
   b.close();
 });
+test('scheduled Discord imports keep the latest tasks first across a restart and overlapping pages', async (t) => {
+  const dir = join(home, 'discord-restart');
+  let at = Date.parse('2026-12-17T11:00:00+05:30');
+  const after: (string | null)[] = [];
+  const batches = [[103, 102, 101], [105, 104, 103], []];
+  const read: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/channels/77'))
+      return Response.json({ id: '77', type: 1, recipients: [{ id: '17' }] });
+    assert.ok(url.pathname.endsWith('/channels/77/messages'));
+    after.push(url.searchParams.get('after'));
+    const batch = batches.shift();
+    assert.ok(batch);
+    return Response.json(
+      batch.map((id) => ({
+        id: String(id),
+        channel_id: '77',
+        author: { id: '17' },
+        content: 'Message ' + id,
+      })),
+    );
+  };
+  const open = () => new Agenda(dir, new Connections(join(dir, 'keys'), read), undefined, () => at);
+  const first = open();
+  try {
+    first.vault.connect('discord', { owner: '17', channel: '77', token: 'test-only' }, '');
+    await first.apply(job('discord', 'enable'));
+    await first.tick();
+    assert.equal(first.view().jobs.discord.next, at + 300000);
+  } finally {
+    first.close();
+  }
+  const resumed = open();
+  t.after(() => resumed.close());
+  at += 299999;
+  await resumed.tick();
+  assert.deepEqual(after, [null]);
+  at++;
+  await resumed.tick();
+  assert.equal(resumed.view().jobs.discord.result, '2 new tasks');
+  at += 300000;
+  await resumed.tick();
+  assert.deepEqual(after, [null, '103', '105']);
+  assert.equal(resumed.view().jobs.discord.result, '0 new tasks');
+  assert.deepEqual(
+    resumed.view().tasks.map((task) => task.title),
+    [105, 104, 103, 102, 101].map((id) => 'Message ' + id),
+  );
+});
+
 async function webAgenda(t: import('node:test').TestContext, name: string, withVault = true) {
   const dir = join(home, name, 'keys');
   process.env.RAISHA_HOME = join(home, name);
