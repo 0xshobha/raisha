@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { Agenda } from '../src/agenda.ts';
 import { Connections } from '../src/connections.ts';
 import type { Load } from '../src/priority.ts';
@@ -466,4 +467,71 @@ test('a custom weekday schedule persists without enabling plans or replaying a m
   assert.equal(b.view().jobs.brief.finished, at);
   assert.equal(b.view().jobs.brief.next, at + 86400000);
   b.close();
+});
+
+test('a blocked SQLite tick cannot renew the worker heartbeat, and recovery restores it', async (t) => {
+  const name = 'health-check';
+  let at = Date.parse('2026-12-17T12:00:00+05:30');
+  const a = new Agenda(join(home, name), new Connections(), undefined, () => at);
+  const lock = new DatabaseSync(join(home, name, 'personal', 'agenda.sqlite'));
+  t.after(() => {
+    lock.close();
+    a.close();
+  });
+  await a.tick();
+  assert.equal(a.heartbeat, at);
+  const before = at;
+  lock.exec('BEGIN EXCLUSIVE');
+  at += 50000;
+  await assert.rejects(a.tick(), /locked/i);
+  assert.equal(a.heartbeat, before);
+  lock.exec('ROLLBACK');
+  await a.tick();
+  assert.equal(a.heartbeat, at);
+});
+test('a lost plan is held for that occurrence only, including an overnight outage', async (t) => {
+  const original = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-only';
+  t.after(() => {
+    if (original === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = original;
+  });
+  for (const delay of [86460000, 5 * 60000]) {
+    let at = Date.parse('2026-12-21T07:55:00+05:30');
+    const pending = Promise.withResolvers<string>();
+    let attempts = 0;
+    const create = () =>
+      new Agenda(
+        join(home, 'held-' + delay),
+        new Connections(),
+        async () => (++attempts === 1 ? pending.promise : 'Today'),
+        () => at,
+      );
+    const first = create();
+    await first.apply(job('plan', 'enable'));
+    at += 300000;
+    const started = first.tick();
+    assert.equal(attempts, 1);
+    first.close();
+    at += delay;
+    const a = create(),
+      b = create();
+    t.after(() => {
+      a.close();
+      b.close();
+    });
+    await Promise.all([a.tick(), b.tick()]);
+    assert.equal(attempts, delay > 86400000 ? 2 : 1);
+    if (delay < 86400000) {
+      assert.match(a.view().jobs.plan.error!, /interrupted/);
+      at = Date.parse('2026-12-22T08:01:00+05:30');
+      await Promise.all([a.tick(), b.tick()]);
+    }
+    pending.resolve('Old');
+    await started;
+    assert.equal(attempts, 2);
+    assert.equal(a.view().jobs.plan.result, 'Today');
+    assert.equal(a.view().jobs.plan.next, Date.parse('2026-12-23T08:00:00+05:30'));
+    assert.ok(a.view().history.some((e) => e.kind === 'plan' && e.detail.includes('interrupted')));
+  }
 });

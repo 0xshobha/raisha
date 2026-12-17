@@ -24,6 +24,7 @@ import { target } from './assignment.ts';
 import { measure } from './probe.ts';
 
 const minute = 60000;
+const leaseLength = 3 * minute;
 const kinds = ['brief', 'plan', 'check', ...feeds] as const;
 const input = {
   title: z.string().trim().min(1).max(280),
@@ -347,17 +348,23 @@ export class Agenda {
         if (manual) throw Error('Already working');
         return;
       }
+      if (j.lease && !j.lease.cancelled && kind === 'plan') {
+        // An ambiguous request blocks its own occurrence, never a later scheduled one.
+        const started = j.lease.started ?? j.lease.until - leaseLength;
+        delete j.lease;
+        j.error = 'Plan interrupted. Run it again when ready.';
+        log(s, { kind, at: now, detail: j.error });
+        const next = nextDaily(started, j.schedule);
+        if (!j.enabled || next > now) {
+          j.next = nextDaily(now, j.schedule);
+          return;
+        }
+      }
       if (!manual && j.schedule?.weekdays && weekend(now)) {
         j.next = nextDaily(now, j.schedule);
         return;
       }
-      if (j.lease && !j.lease.cancelled && kind === 'plan') {
-        delete j.lease;
-        j.error = 'Plan interrupted. Run it again when ready.';
-        j.next = nextDaily(now, j.schedule);
-        return;
-      }
-      j.lease = { id: randomUUID(), until: now + 180000 };
+      j.lease = { id: randomUUID(), started: now, until: now + leaseLength };
       if (kind === 'check' && !j.enabled) s.digest = target().digest;
       return { s, id: j.lease.id };
     });
@@ -494,19 +501,20 @@ export class Agenda {
   }
   async tick() {
     if (this.stopped) return;
-    this.beat = this.clock();
+    const now = this.clock();
     const snapshot = this.state();
     await Promise.all([
-      this.reminders(this.beat, snapshot),
+      this.reminders(now, snapshot),
       ...kinds
         .filter(
           (k) =>
             snapshot.jobs[k].enabled &&
-            snapshot.jobs[k].next <= this.beat &&
-            !((snapshot.jobs[k].lease?.until ?? 0) > this.beat),
+            snapshot.jobs[k].next <= now &&
+            !((snapshot.jobs[k].lease?.until ?? 0) > now),
         )
         .map((k) => this.run(k)),
     ]);
+    if (!this.stopped) this.beat = Math.max(this.beat, now);
   }
   start() {
     if (this.timer) return;
