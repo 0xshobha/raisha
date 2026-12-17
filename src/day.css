@@ -460,3 +460,37 @@ aside .history {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
+
+.daybook .task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.daybook .task-actions h2 {
+  margin-right: auto;
+}
+.daybook .task-actions button {
+  padding: 6px;
+  font-size: 13px;
+}
+.draft-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 8px 0;
+}
+.draft-row textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+}
+.day-import textarea {
+  width: 100%;
+  margin-top: 6px;
+}
+.day-import p {
+  font-size: 13px;
+  color: #516079;
+}

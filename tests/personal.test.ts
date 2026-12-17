@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import type { Task } from '../src/agenda-types.ts';
 import { focus, spoken } from '../src/focus.ts';
 import { calendar } from '../src/calendar.ts';
+import { parseDraft, goalInput } from '../src/priority.ts';
 import { Agenda } from '../src/agenda.ts';
 const now = Date.parse('2026-12-17T23:50:00+05:30');
 const task = (title: string, extra: Partial<Task> = {}): Task => ({
@@ -82,3 +83,20 @@ test(
     assert.deepEqual(readdirSync(join(home, 'personal')), ['agenda.sqlite']);
   },
 );
+
+test('goal drafts require a short goal and a bounded editable list of distinct text items', () => {
+  assert.throws(() => goalInput.parse({ goal: 'Review', tasks: [] }));
+  assert.throws(() => goalInput.parse({ goal: 'x'.repeat(451) }));
+  const steps = ['Check the contract', 'Measure the baseline', 'Review the result'];
+  assert.deepEqual(parseDraft('```json\n' + JSON.stringify(steps) + '\n```'), steps);
+  for (const invalid of [
+    [],
+    ['Buy'],
+    ['x', 'y', 'X'],
+    ['x', 'y', 'https://example.org'],
+    [...steps, {}],
+    [...steps, 'a', 'b', 'c', 'd'],
+  ]) {
+    assert.throws(() => parseDraft(JSON.stringify(invalid)));
+  }
+});

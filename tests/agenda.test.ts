@@ -148,14 +148,14 @@ test('the HTTP agenda requires pairing once connected and never returns a secret
   assert.ok(address && typeof address === 'object');
   const origin = 'http://127.0.0.1:4173';
   const { request } = await import('node:http');
-  function post(input: object, cookie = '', site = origin) {
+  function post(input: object, cookie = '', site = origin, path = '/api/agenda') {
     return new Promise<{ code: number; body: string; cookie: string }>((resolve, reject) => {
       const req = request(
         {
           port: (address as { port: number }).port,
           host: '127.0.0.1',
           method: 'POST',
-          path: '/api/agenda',
+          path,
           headers: { host: '127.0.0.1:4173', origin: site, 'Content-Type': 'application/json', cookie },
         },
         (res) => {
@@ -186,6 +186,8 @@ test('the HTTP agenda requires pairing once connected and never returns a secret
   const key = readFileSync(join(dir, 'pair'), 'utf8');
   const { cookie } = await post({ action: 'pair', key });
   assert.ok(cookie);
+  assert.equal((await post({ goal: 'private' }, '', origin, '/api/goal')).code, 401);
+  assert.equal((await post({ goal: ' ' }, cookie, origin, '/api/goal')).code, 400);
   assert.equal((await post(read)).code, 401);
   assert.equal((await post({ action: 'listen' })).code, 401);
   const linked = await post(link, cookie);

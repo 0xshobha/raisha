@@ -21,6 +21,7 @@ import { names, type AgendaView, type Task } from './agenda-types.ts';
 import { calendar } from './calendar.ts';
 import { focus } from './focus.ts';
 import Player from './Player.tsx';
+import { GoalDraft } from './GoalDraft.tsx';
 import { TaskComposer } from './TaskComposer.tsx';
 import { Routines } from './Routines.tsx';
 import { InboxSources, Unlock } from './InboxSources.tsx';
@@ -140,6 +141,7 @@ function Tasks({ view, submit, busy }: Props) {
   const [filter, pick] = useState<(typeof filters)[number]>('Open');
   const [search, query] = useState('');
   const [importing, show] = useState(false);
+  const [planning, draft] = useState(false);
   const [text, setText] = useState('');
   const visible = view.tasks
     .filter((t) => {
@@ -162,14 +164,31 @@ function Tasks({ view, submit, busy }: Props) {
   }
   return (
     <section className="day-tasks">
-      <div className="split">
+      <div className="split task-actions">
         <h2>My tasks</h2>
-        <button type="button" aria-expanded={importing} onClick={() => show(!importing)}>
-          <FileUp />
-          {importing ? 'Close import' : 'Import list'}
-        </button>
+        {view.model && !importing && !planning && (
+          <button type="button" className="text" onClick={() => draft(true)}>
+            Break down a goal
+          </button>
+        )}
+        {!planning && (
+          <button type="button" aria-expanded={importing} onClick={() => show(!importing)}>
+            <FileUp />
+            {importing ? 'Close import' : 'Import list'}
+          </button>
+        )}
       </div>
-      {importing ? (
+      {planning ? (
+        <GoalDraft
+          close={() => draft(false)}
+          submit={async (data) => {
+            const ok = await submit(data);
+            if (ok) reset();
+            return ok;
+          }}
+          busy={busy}
+        />
+      ) : importing ? (
         <form
           className="day-import"
           onSubmit={async (e) => {

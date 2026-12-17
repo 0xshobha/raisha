@@ -1,4 +1,5 @@
 import { Agenda, AgendaFull, StaleTask } from './agenda.ts';
+import { draftGoal, goalInput } from './priority.ts';
 import { feeds } from './agenda-types.ts';
 import { z } from 'zod';
 import { canDecide, editMeta, overview, checked } from './workspace.ts';
@@ -302,6 +303,31 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse) {
     return sendError(res, 401, 'Unlock personal data.');
   return sendJson(res, 200, app.view(paired));
 }
+let drafting = false;
+let draftAllowedAt = 0;
+async function goalPost(req: IncomingMessage, res: ServerResponse) {
+  const app = agenda();
+  const allowed = () => !app.needsPair() || app.vault.authorized(req.headers.cookie);
+  if (!allowed()) return sendError(res, 401, 'Unlock personal data.');
+  const input = goalInput.safeParse(await readBody(req));
+  if (!input.success) return sendError(res, 400, 'Enter a short goal.');
+  if (!process.env.GEMINI_API_KEY) return sendError(res, 503, 'Planner unavailable.');
+  if (drafting || Date.now() < draftAllowedAt)
+    return sendError(res, 429, 'Please wait before another draft.');
+  drafting = true;
+  draftAllowedAt = Date.now() + 10000;
+  const controller = new AbortController();
+  res.once('close', () => controller.abort());
+  try {
+    const titles = await draftGoal(input.data, controller.signal);
+    if (!allowed()) return sendError(res, 401, 'Unlock personal data.');
+    return sendJson(res, 200, { titles });
+  } catch {
+    return sendError(res, 503, 'No usable task list returned. Try a shorter goal.');
+  } finally {
+    drafting = false;
+  }
+}
 async function callback(req: IncomingMessage, res: ServerResponse) {
   const { vault } = agenda();
   let linked = false;
@@ -324,6 +350,7 @@ export const server = createServer(async (req, res) => {
   try {
     const pathname = validateRequest(req),
       method = req.method;
+    if (method === 'POST' && pathname === '/api/goal') return await goalPost(req, res);
     if (method === 'POST' && pathname === '/api/agenda') return await agendaPost(req, res);
     if (method === 'GET' && pathname === '/connect/google') return await callback(req, res);
     if (method === 'GET' && pathname === '/api/health') {
