@@ -17,7 +17,7 @@ import {
   CloudOff,
 } from 'lucide-react';
 import type { Workspace } from './workspace.ts';
-import { names, type SlackMatch, type AgendaView, type Task } from './agenda-types.ts';
+import { briefingLabel, names, type SlackMatch, type AgendaView, type Task } from './agenda-types.ts';
 import { calendar } from './calendar.ts';
 import { overnight } from './morning.ts';
 import { nextRunAt, nextRunLabel, routineTime } from './time.ts';
@@ -455,7 +455,9 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
             </p>
             {view.jobs.brief.result && view.jobs.brief.finished && (
               <>
-                <small>Saved briefing · {routineTime(view.jobs.brief.finished)}</small>
+                <small>
+                  {briefingLabel(view.jobs.brief.briefOrigin)} · {routineTime(view.jobs.brief.finished)}
+                </small>
                 <p>{view.jobs.brief.result}</p>
               </>
             )}

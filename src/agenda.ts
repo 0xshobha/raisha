@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { mkdirSync, lstatSync, closeSync, openSync, constants } from 'node:fs';
 import { z } from 'zod';
 import { advance, cadence, parseList } from './pace.ts';
-import { beforeDailySlot, morning, nextDaily } from './time.ts';
+import { beforeDailySlot, morning, nextDaily, slotToday } from './time.ts';
 import {
   feeds,
   names,
@@ -171,6 +171,26 @@ function waitForInboxes(s: State, kind: 'brief' | 'plan', now: number) {
   log(s, { kind, at: now, detail: job.error });
   return true;
 }
+function briefOrigin(job: Routine, manual: boolean, now: number) {
+  if (manual) return 'manual';
+  // After a crash, a claimed follow-up has an overdue next time until it settles.
+  const retryingRefresh =
+    job.lease?.briefOrigin === 'refresh' &&
+    slotToday(job.lease.started ?? job.lease.until - leaseLength, job.schedule) ===
+      slotToday(now, job.schedule);
+  return job.next > now || retryingRefresh ? 'refresh' : 'scheduled';
+}
+
+function saveBriefTiming(job: Routine, lease: NonNullable<Routine['lease']>, at: number) {
+  job.briefOrigin = lease.briefOrigin;
+  const due = slotToday(lease.started ?? at, job.schedule);
+  if (lease.briefOrigin === 'scheduled') {
+    job.scheduledBrief = { due, finished: at, partial: !!job.awaitingImportsUntil };
+  } else if (lease.briefOrigin === 'refresh' && job.scheduledBrief?.due === due) {
+    job.scheduledBrief.refreshed = at;
+  }
+}
+
 function routine(next: number, period: number, enabled = false): Routine {
   return { next, period, enabled, failures: 0 };
 }
@@ -614,6 +634,7 @@ export class Agenda {
         j.next = nextDaily(now, j.schedule);
         return;
       }
+      const origin = kind === 'brief' ? briefOrigin(j, manual, now) : undefined;
       if (kind === 'plan' || kind === 'brief') {
         if (manual) cancelWait(j);
         else if (waitForInboxes(s, kind, now)) return;
@@ -622,6 +643,7 @@ export class Agenda {
         if (!manual) j.next = Math.min(j.next, now);
       }
       j.lease = {
+        briefOrigin: origin,
         id: randomUUID(),
         started: now,
         until: now + leaseLength,
@@ -678,9 +700,9 @@ export class Agenda {
       const j = s.jobs[kind],
         at = this.clock();
       if (j.lease?.id !== id) return;
-      const cancelled = j.lease.cancelled;
+      const lease = j.lease;
       delete j.lease;
-      if (cancelled) return;
+      if (lease.cancelled) return;
       keepCooldown(j, at, error instanceof InboxFault ? error.retryMs : 0);
       delete j.check;
       // Older pages are manual. Keep their retries separate from the recent-mail schedule.
@@ -750,6 +772,7 @@ export class Agenda {
         }
         j.planBasis = result.basis;
       }
+      if (kind === 'brief') saveBriefTiming(j, lease, at);
       j.result = detail;
       j.finished = at;
       j.failures = 0;

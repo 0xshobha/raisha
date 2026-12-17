@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { nextRunLabel, routineTime } from './time.ts';
-import { names, feeds, defaultSchedule, type AgendaView, type Feed } from './agenda-types.ts';
+import {
+  briefingLabel,
+  names,
+  feeds,
+  defaultSchedule,
+  type AgendaView,
+  type Feed,
+} from './agenda-types.ts';
 
 type Submit = (data: object) => Promise<boolean>;
 function RoutineTime({
@@ -95,7 +102,11 @@ export function Routines({ view, submit, busy }: { view: AgendaView; submit: Sub
             </div>
             <div className="routine-meta">
               <span>{job.enabled ? 'On' : 'Off'}</span>
-              {job.finished && <span>Last success {routineTime(job.finished)}</span>}
+              {job.finished && (
+                <span>
+                  {isBrief ? briefingLabel(job.briefOrigin) : 'Last success'} {routineTime(job.finished)}
+                </span>
+              )}
               {nextRun && <span>{nextRun}</span>}
               {isPending && <span>{job.lease?.cancelled ? 'Stopping…' : 'Running…'}</span>}
               {waiting && <span>Manual retry after {routineTime(retryAt)}</span>}
@@ -110,6 +121,18 @@ export function Routines({ view, submit, busy }: { view: AgendaView; submit: Sub
               />
             )}
             {verify && <p>Import your own private Telegram message before enabling a schedule.</p>}
+            {isBrief && job.scheduledBrief && (
+              <details>
+                <summary>Last scheduled briefing</summary>
+                <p>
+                  Due {routineTime(job.scheduledBrief.due)} · Saved{' '}
+                  {routineTime(job.scheduledBrief.finished)}
+                  {job.scheduledBrief.partial && ' with incomplete imports'}
+                  {job.scheduledBrief.refreshed &&
+                    ' · Updated ' + routineTime(job.scheduledBrief.refreshed)}
+                </p>
+              </details>
+            )}
             {job.result && <p>{job.result}</p>}
             {job.error && (
               <p role="status" className="routine-error">

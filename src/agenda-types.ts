@@ -19,7 +19,18 @@ export type Task = {
   archived: boolean;
   notified: boolean;
 };
+type BriefOrigin = 'scheduled' | 'manual' | 'refresh';
+export function briefingLabel(origin?: BriefOrigin) {
+  if (!origin) return 'Saved briefing';
+  return {
+    scheduled: 'Scheduled briefing',
+    manual: 'Manual briefing',
+    refresh: 'Briefing updated after imports',
+  }[origin];
+}
 export type Routine = {
+  briefOrigin?: BriefOrigin;
+  scheduledBrief?: { due: number; finished: number; partial: boolean; refreshed?: number };
   enabled: boolean;
   next: number;
   period: number;
@@ -36,7 +47,14 @@ export type Routine = {
   error?: string;
   retryAt?: number;
   check?: { at: number; error?: string };
-  lease?: { id: string; until: number; started?: number; checking?: boolean; cancelled?: boolean };
+  lease?: {
+    briefOrigin?: BriefOrigin;
+    id: string;
+    until: number;
+    started?: number;
+    checking?: boolean;
+    cancelled?: boolean;
+  };
 };
 export type Entry = { at: number; kind: Job | 'task'; detail: string; task?: string };
 export type AgendaView = {

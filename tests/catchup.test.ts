@@ -250,3 +250,44 @@ test('scheduled plan waits for a fresh Slack page after an outage across restart
   assert.doesNotMatch(app.view().jobs.brief.result!, /Incomplete/);
   assert.equal(pages.length, 0);
 });
+
+test('manual summaries never count as scheduled work or replace the first partial timing', async (t) => {
+  const q = await setup(t);
+  const original = { due: morning, finished: morning, partial: true };
+  assert.deepEqual(q.app.view().jobs.brief.scheduledBrief, original);
+  assert.equal(q.app.view().jobs.brief.briefOrigin, 'scheduled');
+  q.advance(10, 'ok');
+  await q.app.tick();
+  const saved = { ...original, refreshed: morning + 10 * minute };
+  assert.deepEqual(q.app.view().jobs.brief.scheduledBrief, saved);
+  assert.equal(q.app.view().jobs.brief.briefOrigin, 'refresh');
+  q.advance(1, 'ok');
+  await q.app.apply(run('brief'));
+  q.close();
+  const b = q.open();
+  assert.equal(b.view().jobs.brief.briefOrigin, 'manual');
+  assert.deepEqual(b.view().jobs.brief.scheduledBrief, saved);
+  q.advance(2 * 1440, 'ok');
+  await b.tick();
+  assert.equal(b.view().jobs.brief.briefOrigin, 'scheduled');
+  assert.deepEqual(b.view().jobs.brief.scheduledBrief, {
+    due: morning + 2880 * minute,
+    finished: morning + 2891 * minute,
+    partial: false,
+  });
+});
+
+test('a manual briefing at the scheduled minute does not fabricate an automatic receipt', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'manual-brief-'));
+  let at = morning - minute;
+  const a = new Agenda(dir, undefined, undefined, () => at);
+  t.after(() => {
+    a.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  at = morning;
+  await a.apply(run('brief'));
+  await a.tick();
+  assert.equal(a.view().jobs.brief.briefOrigin, 'manual');
+  assert.equal(a.view().jobs.brief.scheduledBrief, undefined);
+});

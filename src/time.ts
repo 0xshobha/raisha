@@ -11,7 +11,7 @@ export function weekend(at: number) {
   const dow = new Date(at + ist).getUTCDay();
   return dow === 0 || dow === 6;
 }
-function slotToday(now: number, schedule = defaultSchedule) {
+export function slotToday(now: number, schedule = defaultSchedule) {
   const [h, m] = schedule.time.split(':').map(Number);
   return Math.floor((now + ist) / day) * day - ist + h * hour + m * 60000;
 }
