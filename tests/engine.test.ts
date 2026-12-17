@@ -1,3 +1,5 @@
+import { repairMounts } from '../src/repair.ts';
+import { execFileSync } from 'node:child_process';
 import { restrict, applyRestriction } from '../src/permission.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -67,4 +69,26 @@ test('withdrawal survives a restart and cannot broaden authority', () => {
   late.intent = true;
   save(late);
   assert.throws(() => restrict(late.id));
+});
+
+test('repair sees one writable workspace with no enclosing checkout, settings or sibling shifts', () => {
+  const s = create({ question, mode: 'repair' });
+  const dir = join(folder(s.id), 'original');
+  const program = `import {existsSync as has,writeFileSync} from 'node:fs';
+ if(process.cwd()!=='/work'||!has('contract.md')||has('../shift.json')||has('/work/.git')||has(process.argv[1])||has(process.argv[2])) process.exit(1);
+ writeFileSync('example.mjs','ok');`;
+  execFileSync(
+    '/usr/bin/bwrap',
+    [
+      ...repairMounts(dir, process.execPath),
+      '/tools/tirion',
+      '--input-type=module',
+      '-e',
+      program,
+      process.cwd(),
+      folder(s.id),
+    ],
+    { env: {} },
+  );
+  assert.equal(load(s.id).id, s.id);
 });
