@@ -947,6 +947,8 @@ test('Slack waits for older commands across restart and backoff, then replies on
   await q.page(true, [107, 'Newest private task'], [106, '!done ' + ref]);
   assert.equal(q.replies.length, 1);
   assert.match(q.app.view().jobs.slack.result!, /Catching up/);
+  await q.app.apply(job('brief'));
+  assert.match(q.app.view().jobs.brief.result!, /Incomplete imports.*Slack/);
   assert.doesNotMatch(JSON.stringify(q.app.view()), /Newest private task/);
   q.restart();
   q.history.push(new Response(null, { status: 429, headers: { 'Retry-After': '300' } }));
@@ -966,6 +968,8 @@ test('Slack waits for older commands across restart and backoff, then replies on
   );
   assert.equal(tasks[2].starred, true);
   assert.equal(tasks[2].completed, null);
+  await q.app.apply(job('brief'));
+  assert.doesNotMatch(q.app.view().jobs.brief.result!, /Incomplete imports/);
   q.restart();
   await q.page(false);
   assert.equal(q.requests.at(-1)!.get('oldest'), '107.000000');
@@ -1017,4 +1021,89 @@ test('Slack disconnect forgets a partial page even if the same account reconnect
   } finally {
     db.close();
   }
+});
+
+test('on wake, daily work waits for concurrent imports and uses the committed counts once', async (t) => {
+  const dir = join(home, 'wake');
+  const vault = new Connections(join(home, 'wake-vault'));
+  vault.connect('discord', { owner: '43', channel: '96', token: 'test-only' }, '');
+  const batch = {
+    items: [{ id: 'wake-message', text: 'Private overnight task' }],
+    bound: 'wake',
+    cursor: '1',
+  };
+  const pending = Promise.withResolvers<typeof batch>();
+  let reads = 0;
+  vault.poll = async () => {
+    reads++;
+    return pending.promise;
+  };
+  let at = Date.parse('2026-12-21T07:59:00+05:30');
+  const loads: Load[] = [];
+  const create = () =>
+    new Agenda(
+      dir,
+      vault,
+      async (counts) => {
+        loads.push(counts);
+        return 'Ready';
+      },
+      () => at,
+    );
+  const first = create();
+  const old = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-only';
+  try {
+    await first.apply(job('plan', 'enable'));
+    await first.apply(job('discord', 'enable'));
+  } finally {
+    if (old === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = old;
+    first.close();
+  }
+  at += 180000;
+  const a = create(),
+    b = create();
+  t.after(() => {
+    a.close();
+    b.close();
+  });
+  const waking = a.tick();
+  await b.tick();
+  assert.equal(reads, 1);
+  assert.equal(b.view().jobs.brief.finished, undefined);
+  assert.equal(loads.length, 0);
+  pending.resolve(batch);
+  await waking;
+  await Promise.all([a.tick(), b.tick()]);
+  assert.deepEqual(
+    loads.map((l) => l.open),
+    [1],
+  );
+  const view = b.view();
+  assert.match(view.jobs.brief.result!, /^1 open task/);
+  assert.equal(view.jobs.plan.result, 'Ready');
+  assert.doesNotMatch(JSON.stringify(view.history), /Private overnight task/);
+  assert.equal(view.history.filter((e) => e.kind === 'brief').length, 1);
+});
+
+test('a failed inbox leaves a partial morning report without bypassing provider cooldown', async (t) => {
+  const vault = new Connections(join(home, 'wake-failure-vault'));
+  vault.connect('discord', { owner: '43', channel: '96', token: 'test-only' }, '');
+  let calls = 0,
+    at = Date.parse('2026-12-21T07:59:00+05:30');
+  vault.poll = async () => {
+    calls++;
+    throw Error('Private provider error');
+  };
+  const app = new Agenda(join(home, 'wake-failure'), vault, undefined, () => at);
+  t.after(() => app.close());
+  await app.apply(job('discord', 'enable'));
+  at += 60000;
+  await app.tick();
+  await app.tick();
+  const report = app.view().jobs.brief.result!;
+  assert.match(report, /Incomplete imports.*Discord/);
+  assert.doesNotMatch(report, /Private provider error/);
+  assert.equal(calls, 1);
 });

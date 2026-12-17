@@ -7,6 +7,7 @@ import { advance, cadence, parseList } from './pace.ts';
 import { morning, nextDaily, weekend } from './time.ts';
 import {
   feeds,
+  names,
   type Entry,
   type Job,
   type Feed,
@@ -81,6 +82,21 @@ type State = {
   verifiedChat?: string;
   alertChat?: string;
 };
+function importing(job: Routine, now: number) {
+  const lease = job.lease;
+  return !!lease && !lease.cancelled && !lease.checking && lease.until > now;
+}
+function incompleteImports(s: State, now: number) {
+  const pending = feeds.filter((feed) => {
+    const job = s.jobs[feed];
+    if (job.error || importing(job, now)) return true;
+    if (job.enabled && job.next <= now && (job.retryAt ?? 0) > now) return true;
+    return feed === 'slack' && !!s.previous.slack && s.previous.slack.draining !== false;
+  });
+  return pending.length
+    ? 'Incomplete imports · ' + pending.map((f) => names[f]).join(', ') + '. Check Connections'
+    : '';
+}
 function routine(next: number, period: number, enabled = false): Routine {
   return { next, period, enabled, failures: 0 };
 }
@@ -260,9 +276,15 @@ export class Agenda {
   }
   async listen() {
     if (this.speaking) throw Error('Voice already in use');
-    const { tasks } = this.state(),
+    const state = this.state(),
+      { tasks } = state,
       now = this.clock();
-    const text = [spoken(tasks, now, workload(tasks, now).reviews), this.overnight(now)]
+    const warning = incompleteImports(state, now);
+    const text = [
+      spoken(tasks, now, workload(tasks, now).reviews),
+      warning && warning + '.',
+      this.overnight(now),
+    ]
       .filter(Boolean)
       .join(' ');
     this.speaking = true;
@@ -407,6 +429,13 @@ export class Agenda {
         if (manual) throw Error('Already working');
         return;
       }
+      // A second scheduler may wake while the first is still fetching its inbox pages.
+      if (
+        !manual &&
+        (kind === 'brief' || kind === 'plan') &&
+        feeds.some((feed) => importing(s.jobs[feed], now))
+      )
+        return;
       if (j.lease && !j.lease.cancelled && kind === 'plan') {
         // An ambiguous request blocks its own occurrence, never a later scheduled one.
         const started = j.lease.started ?? j.lease.until - leaseLength;
@@ -454,7 +483,7 @@ export class Agenda {
         priority + (priority === 1 ? ' priority' : ' priorities'),
         reviews + (reviews === 1 ? ' patch' : ' patches') + ' awaiting a decision',
       ].join(' · ');
-      return { detail: [detail, this.overnight(at)].filter(Boolean).join('. ') };
+      return { detail: [detail, incompleteImports(s, at), this.overnight(at)].filter(Boolean).join('. ') };
     }
     return { detail: '', batch: await this.vault.poll(kind, s.previous[kind], signal) };
   }
@@ -706,16 +735,16 @@ export class Agenda {
     if (this.stopped) return;
     const now = this.clock();
     const snapshot = this.state();
+    const due = (kind: Job) => {
+      const job = snapshot.jobs[kind];
+      return job.enabled && job.next <= now && (job.retryAt ?? 0) <= now && (job.lease?.until ?? 0) <= now;
+    };
+    const daily = () => Promise.all((['brief', 'plan'] as const).filter(due).map((k) => this.run(k)));
+    const imports = feeds.filter(due).map((k) => this.run(k));
     await Promise.all([
       this.reminders(now, snapshot),
-      ...kinds
-        .filter(
-          (k) =>
-            snapshot.jobs[k].enabled &&
-            snapshot.jobs[k].next <= now &&
-            !((snapshot.jobs[k].lease?.until ?? 0) > now),
-        )
-        .map((k) => this.run(k)),
+      due('check') ? this.run('check') : undefined,
+      imports.length ? Promise.all(imports).then(() => (this.stopped ? undefined : daily())) : daily(),
     ]);
     if (!this.stopped) this.beat = Math.max(this.beat, now);
   }
