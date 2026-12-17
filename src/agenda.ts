@@ -18,6 +18,8 @@ import { InboxFault } from './inbox-fault.ts';
 import { Connections } from './connections.ts';
 import { plan, type Load } from './priority.ts';
 import { list } from './store.ts';
+import { auditDirectory, audits } from './audit.ts';
+import { overnight } from './morning.ts';
 import { spoken } from './focus.ts';
 import { ChatBatch } from './dm-tasks.ts';
 import type { Bot, Reply } from './dm.ts';
@@ -217,7 +219,7 @@ export class Agenda {
   private timer?: ReturnType<typeof setInterval>;
   private stopped = false;
   constructor(
-    home = process.env.RAISHA_HOME || '.raisha',
+    private readonly home = process.env.RAISHA_HOME || '.raisha',
     readonly vault = new Connections(),
     private readonly planner = plan,
     private readonly clock = Date.now,
@@ -253,11 +255,16 @@ export class Agenda {
       throw error;
     }
   }
+  private overnight(now: number) {
+    return overnight(audits(auditDirectory(this.home), now), now);
+  }
   async listen() {
     if (this.speaking) throw Error('Voice already in use');
     const { tasks } = this.state(),
       now = this.clock();
-    const text = spoken(tasks, now, workload(tasks, now).reviews);
+    const text = [spoken(tasks, now, workload(tasks, now).reviews), this.overnight(now)]
+      .filter(Boolean)
+      .join(' ');
     this.speaking = true;
     try {
       return await synthesize(this.dir, text);
@@ -447,7 +454,7 @@ export class Agenda {
         priority + (priority === 1 ? ' priority' : ' priorities'),
         reviews + (reviews === 1 ? ' patch' : ' patches') + ' awaiting a decision',
       ].join(' · ');
-      return { detail };
+      return { detail: [detail, this.overnight(at)].filter(Boolean).join('. ') };
     }
     return { detail: '', batch: await this.vault.poll(kind, s.previous[kind], signal) };
   }

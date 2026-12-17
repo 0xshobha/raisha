@@ -19,7 +19,8 @@ import {
 import type { Workspace } from './workspace.ts';
 import { names, type SlackMatch, type AgendaView, type Task } from './agenda-types.ts';
 import { calendar } from './calendar.ts';
-import { nextRunAt, nextRunLabel } from './time.ts';
+import { overnight } from './morning.ts';
+import { nextRunAt, nextRunLabel, routineTime } from './time.ts';
 import { focus } from './focus.ts';
 import Player from './Player.tsx';
 import { GoalDraft } from './GoalDraft.tsx';
@@ -307,7 +308,9 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
   const order = focus(pending, Date.now());
   const main = order[0]?.task;
   const dated = pending.filter((t) => t.due !== null);
+  const report = overnight(d.audits, Date.now());
   const audioKey = JSON.stringify([
+    report,
     reviews.length,
     pending.length,
     due.length,
@@ -371,6 +374,15 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
       <div className="day-columns">
         <div>
           <Tasks {...props} />
+          {report && (
+            <section>
+              <h2>Overnight audit</h2>
+              <p>{report}</p>
+              <button type="button" className="text" onClick={() => go('audit')}>
+                View measurements <ArrowUpRight />
+              </button>
+            </section>
+          )}
           <section className="day-reviews">
             <h2>Waiting for your review</h2>
             {!reviews.length && (
@@ -440,7 +452,12 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
                 ? names[next.key as keyof typeof names] + ' · ' + nextRunLabel(next.job, clock)
                 : 'All routines are paused.'}
             </p>
-            {view.jobs.brief.result && <p>{view.jobs.brief.result}</p>}
+            {view.jobs.brief.result && view.jobs.brief.finished && (
+              <>
+                <small>Saved briefing · {routineTime(view.jobs.brief.finished)}</small>
+                <p>{view.jobs.brief.result}</p>
+              </>
+            )}
             <button type="button" className="text" onClick={() => go('routines')}>
               Manage routines <ArrowUpRight />
             </button>

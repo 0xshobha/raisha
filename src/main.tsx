@@ -168,7 +168,10 @@ function Setup({ d }: { d: Workspace }) {
           <summary>Read the current contract</summary>
           <pre>{d.contract || d.error}</pre>
         </details>
-        <p>Inbox connections are read-only. Sending a briefing requires a separate CLI command.</p>
+        <p>
+          Imports are read-only. Enable replies separately in each private bot chat’s connection settings.
+          Release briefings use a separate CLI command.
+        </p>
       </div>
     </section>
   );
