@@ -37,13 +37,14 @@ test('automatic recovery respects the shift lock, holds uncertain edits and dete
   s.state = 'running';
   s.intent = true;
   save(s);
+  const interrupted = load(s.id);
   const release = lock(s.id);
   try {
     await assert.rejects(work(s.id, undefined, true), /locked/);
   } finally {
     release();
   }
-  assert.deepEqual(load(s.id), s);
+  assert.deepEqual(load(s.id), interrupted);
   const held = await work(s.id, undefined, true);
   assert.equal(held.state, 'held');
   assert.equal(held.events.length, s.events.length + 1);

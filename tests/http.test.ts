@@ -144,12 +144,14 @@ test('web controls enforce local origin, payload size and split multilingual not
   await t.test('hold never resumes stale or locked work', async () => {
     const s = create({ mode: 'repair', question: 'Check the sample conversion' });
     const endpoint = path + '/' + s.id;
+    const queued = load(s.id);
     const hold = async () => (await send('POST', endpoint + '/hold', {})).code;
     assert.equal(await hold(), 409);
-    assert.deepEqual(load(s.id), s);
+    assert.deepEqual(load(s.id), queued);
     s.state = 'running';
     s.intent = true;
     save(s);
+    const interrupted = load(s.id);
     assert.equal((await send('POST', endpoint + '/resume', {})).code, 409);
     const release = lock(s.id);
     try {
@@ -157,7 +159,7 @@ test('web controls enforce local origin, payload size and split multilingual not
     } finally {
       release();
     }
-    assert.deepEqual(load(s.id), s);
+    assert.deepEqual(load(s.id), interrupted);
     assert.equal(await hold(), 200);
     assert.equal(await hold(), 409);
     assert.equal(load(s.id).state, 'held');
