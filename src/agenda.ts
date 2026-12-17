@@ -127,7 +127,11 @@ function changeTask(
     const items = parseList(c.text).filter((t) => !titles.has(t));
     checkCapacity(s, items.length);
     for (const title of items.toReversed()) append(s, { title, source: 'import' }, now);
-    log(s, { at: now, kind: 'task', detail: 'Imported ' + items.length + ' tasks' });
+    log(s, {
+      at: now,
+      kind: 'task',
+      detail: 'Imported ' + items.length + (items.length === 1 ? ' task' : ' tasks'),
+    });
     return;
   }
   if ((c.action === 'edit' || c.action === 'add') && c.repeat !== 'once' && !c.due)
@@ -370,17 +374,14 @@ export class Agenda {
     if (kind === 'brief' || kind === 'plan') {
       const counts = workload(s.tasks, this.clock());
       if (kind === 'plan') return { detail: await this.planner(counts, signal) };
-      return {
-        detail:
-          counts.open +
-          ' open tasks · ' +
-          counts.due +
-          ' due · ' +
-          counts.priority +
-          ' priorities · ' +
-          counts.reviews +
-          ' patches awaiting a decision',
-      };
+      const { open, due, priority, reviews } = counts;
+      const detail = [
+        open + (open === 1 ? ' open task' : ' open tasks'),
+        due + ' due',
+        priority + (priority === 1 ? ' priority' : ' priorities'),
+        reviews + (reviews === 1 ? ' patch' : ' patches') + ' awaiting a decision',
+      ].join(' · ');
+      return { detail };
     }
     return { detail: '', batch: await this.vault.poll(kind, s.previous[kind]) };
   }

@@ -29,7 +29,7 @@ test('an overdue reminder survives restart, concurrent ticks notify once and sta
   const s = b.view();
   assert.equal(s.history.filter((e) => e.kind === 'task').length, 1);
   assert.equal(s.history.filter((e) => e.kind === 'brief').length, 1);
-  assert.ok(s.jobs.brief.result?.includes('1 due'));
+  assert.match(s.jobs.brief.result!, /^1 open task · 1 due · 0 priorities/);
   const update = { action: 'task', op: 'complete', id: first.id, version: first.version };
   await b.apply(update);
   await assert.rejects(c.apply(update));
