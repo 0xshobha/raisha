@@ -89,6 +89,12 @@ test('goal drafts require a short goal and a bounded editable list of distinct t
   assert.throws(() => goalInput.parse({ goal: 'x'.repeat(451) }));
   const steps = ['Check the contract', 'Measure the baseline', 'Review the result'];
   assert.deepEqual(parseDraft('```json\n' + JSON.stringify(steps) + '\n```'), steps);
+  const raw = JSON.stringify(steps);
+  assert.deepEqual(parseDraft('  ' + raw + '  '), steps);
+  assert.deepEqual(parseDraft('```JSON\r\n' + raw + '  \n```'), steps);
+  assert.throws(() => parseDraft('```json\n' + raw));
+  assert.throws(() => parseDraft(raw + '\n```'));
+  assert.throws(() => parseDraft('[ ' + ' '.repeat(10000) + raw.slice(1)));
   for (const invalid of [
     [],
     ['Buy'],

@@ -26,10 +26,13 @@ const guide =
 export const goalInput = z.object({ goal: z.string().trim().min(1).max(450) }).strict();
 
 export function parseDraft(text: string) {
-  const contents = text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '');
+  if (text.length > 8192) throw Error('Task list too long');
+  let contents = text.trim();
+  const fence = '```';
+  if (contents.startsWith(fence)) {
+    if (!contents.endsWith(fence)) throw Error('Incomplete task list');
+    contents = contents.slice(fence.length, -fence.length).replace(/^json/i, '').trim();
+  }
   const titles = z
     .array(
       z
