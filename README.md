@@ -49,6 +49,16 @@ flowchart LR
 
 A failed, missing or stale SonarQube result keeps the proposal on hold. **Keep for review** and **Set aside** record a local owner decision. Nothing automatically edits the checkout, publishes a branch or merges a change. The spoken briefing uses measurements and gate records. Model notes are separate and fallible.
 
+## Review a result
+
+The overview compares the original with the proposal. Use **Changes** to search both files, hide context, copy the fingerprint or save a diff. **Checks** filters failures and repairs, sorts inputs and exports the full measurement table as CSV. **Activity** separates agent handoffs, recovery and owner decisions.
+
+Play or download the local briefing, change playback speed and seek using the keyboard. Ask about a measured value, the gate, a restart or the legacy client to get a written and spoken answer. These answers use a small set of question types and saved facts. They cannot execute commands or grant permissions.
+
+Use the sidebar to find a recent shift, pin it, archive it or restore it. The web history shows the 30 most recent runs. Use the CLI with a known ID for older records. Shift titles, issue references and private notes stay outside the Markdown export. An issue link is a reference only. Follow-ups start a new assignment and require a matching source snapshot. A changed input or proposal blocks an owner decision.
+
+Open **Overnight audit** for completed inputs and misses by time range. The display reads the worker log independently and counts a batch after its review finishes. **Workspace** lists local prerequisites without reading credential values back to the browser.
+
 ## Interrupt and recover
 
 ```sh
@@ -93,8 +103,8 @@ pnpm shift deliver <id> telegram --send
 pnpm shift deliver <id> slack --send
 ```
 
-Telegram receives the recorded voice briefing and caption. Slack receives a text report. Both include the shift ID. A delivery intent is saved before transmission. Repeated commands return the confirmed receipt or require manual reconciliation if the result is uncertain. The tests exercise simulated provider responses. Live delivery and inbound chat are unverified.
+Telegram receives the recorded voice briefing and caption. Slack receives a text report. Both include the shift ID. A delivery intent is saved before transmission. Repeated commands return the confirmed receipt or require manual reconciliation if the result is uncertain. Receipts bind the original recipient and report. A changed recipient or report requires separate review. The tests exercise simulated provider responses. Live delivery and inbound chat are unverified.
 
 ## Credits
 
-Built by Shobha Vashishtha. [Tirion](https://www.tirioncode.com/) was the primary coding tool for the worker, gate checks, UI and adapters. Codex assisted with planning, integration, corrections, tests, documentation and review. [Future AGI Omega](https://github.com/future-agi/omega) coordinates two agents and a verification tool. Gemini powers the investigator and reviewer and was used with Tirion. FFmpeg and Flite synthesize local speech. This project is licensed under [MIT](LICENSE).
+Built by Shobha Vashishtha. [Tirion](https://www.tirioncode.com/) was the primary coding tool for the worker, gate checks, UI and adapters. Codex assisted with planning, integration, corrections, tests, documentation and review. [Future AGI Omega](https://github.com/future-agi/omega) coordinates two agents and a verification tool. Gemini powers the investigator and reviewer and was used with Tirion. FFmpeg and Flite synthesize local speech. Inter and JetBrains Mono are served locally through Fontsource under their respective Open Font Licenses. Lucide supplies the interface icons. This project is licensed under [MIT](LICENSE).

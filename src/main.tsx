@@ -1,475 +1,495 @@
-import React, { useState, useEffect, FormEvent } from 'react';
-import {
-  Plus,
-  AlertCircle,
-  Clock,
-  ShieldAlert,
-  ChevronRight,
-  RefreshCw,
-  FileCode,
-  Layers,
-} from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import './style.css';
-const example =
-  'An ETA of 1,800 seconds shows 1,800 minutes instead of 30. Check the documented client and leave the legacy client untouched.';
+import {
+  Archive,
+  ChevronRight,
+  Plus,
+  MoonStar,
+  Search,
+  Pin,
+  Sunrise,
+  AudioLines,
+  Inbox,
+  SquareTerminal,
+  Settings2,
+  PanelLeft,
+  RefreshCw,
+  CircleAlert,
+  Check,
+  Download,
+  Link2,
+  ArchiveRestore,
+  X,
+  Activity,
+} from 'lucide-react';
+import { Composer } from './Composer.tsx';
+import { label, report } from './evidence.ts';
 import Brief from './Brief.tsx';
+import type { Workspace } from './workspace.ts';
 import type { Shift } from './store.ts';
+import '@fontsource-variable/inter/index.css';
+import '@fontsource-variable/jetbrains-mono/index.css';
+import './style.css';
 
-interface ShiftsApiResponse {
-  shifts: Shift[];
-  active: string[];
-  sample: boolean;
-  model: boolean;
-  source: string;
-  cases: number;
+const getPage = () => location.hash.slice(1);
+const go = (to: string) => {
+  location.hash = to;
+};
+export const stamp = (d: string) =>
+  new Date(d).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+export function saveText(text: string, name: string) {
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-type ActionType = 'keep' | 'discard' | 'resume' | 'cancel' | 'restrict' | 'narrow';
+function AuditView({ d }: { d: Workspace }) {
+  return (
+    <section className="page">
+      <div className="eyeline">
+        <MoonStar /> Unattended work
+      </div>
+      <h1>Overnight audit</h1>
+      {!d.audits.length && (
+        <div className="panel">
+          <p>No audit has started. A verified sample proposal is required.</p>
+          <code>pnpm shift watch &lt;shift-id&gt;</code>
+        </div>
+      )}
+      {d.audits.map((a) => (
+        <article key={a.session} className="audit panel">
+          <div className="split">
+            <strong>
+              {stamp(a.started)} · {a.status}
+            </strong>
+            <button onClick={() => go(a.id)}>
+              Open shift <ChevronRight />
+            </button>
+          </div>
+          <h2>{a.tested.toLocaleString()} inputs checked</h2>
+          <progress value={a.passes} max="29" />
+          <p>
+            {a.passes} of 29 batches · {a.originalMisses} original failures · {a.candidateMisses} proposal
+            failures
+          </p>
+          <p>
+            Started {stamp(a.started)} · Last event {stamp(a.last)}. Each batch checks 300 new inputs.
+          </p>
+          <div className="tableWrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Completed</th>
+                  <th>Seconds</th>
+                  <th>Original misses</th>
+                  <th>Patch misses</th>
+                </tr>
+              </thead>
+              <tbody>
+                {a.intervals.map((r) => (
+                  <tr key={r.from}>
+                    <td>{stamp(r.at)}</td>
+                    <td>
+                      {r.from}–{r.to}
+                    </td>
+                    <td>{r.original}</td>
+                    <td>{r.candidate}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button onClick={() => saveText(JSON.stringify(a, null, 2), a.session + '.json')}>
+            <Download /> Export measurements
+          </button>
+        </article>
+      ))}
+    </section>
+  );
+}
+function Setup({ d }: { d: Workspace }) {
+  const entries = [
+    ['Authorized target', d.source ? d.source + ' · ' + d.cases + ' cases' : d.error],
+    ['Execution isolation', d.sandbox ? 'Bubblewrap found' : 'Missing Bubblewrap'],
+    ['Investigation', d.model ? 'Gemini key present' : 'No model key'],
+    ['Code repair', d.tirion ? 'Tirion found' : 'Tirion missing'],
+    ['Voice', d.voice ? 'FFmpeg found' : 'FFmpeg missing'],
+    ['Cloud gate', d.sonar ? 'SonarQube key configured' : 'No SonarQube project'],
+  ];
+  return (
+    <section className="page">
+      <h1>Workspace</h1>
+      <div className="panel">
+        <h2>Local capabilities</h2>
+        <p>These are configuration checks. Each run records its own provider results.</p>
+        {entries.map(([name, value]) => (
+          <div key={name} className="setting">
+            <strong>{name}</strong>
+            <span>{value}</span>
+          </div>
+        ))}
+        <details>
+          <summary>Read the current contract</summary>
+          <pre>{d.contract || d.error}</pre>
+        </details>
+        <p>Telegram and Slack are opt-in CLI deliveries. The web app never sends a message.</p>
+      </div>
+    </section>
+  );
+}
 
-export default function Main() {
-  const [data, setData] = useState<ShiftsApiResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [actionBusy, setActionBusy] = useState<boolean>(false);
-
-  // New shift form state
-  const [isCreating, setIsCreating] = useState<boolean>(false);
-  const [question, setQuestion] = useState<string>(example);
-  const [mode, setMode] = useState<'local' | 'inspect' | 'repair'>('local');
-  const [parentId, setParentId] = useState<string | undefined>(undefined);
-  const [submitBusy, setSubmitBusy] = useState<boolean>(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
-  // Fetch shifts from /api/shifts
-  const fetchShifts = async (signal?: AbortSignal) => {
+function App() {
+  const [d, set] = useState<Workspace>();
+  const [page, setPage] = useState(getPage);
+  const [drawer, open] = useState(false);
+  const [query, search] = useState('');
+  const [filter, select] = useState('Inbox');
+  const [busy, working] = useState(false);
+  const [error, fail] = useState('');
+  const [notice, say] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const request = useRef(0);
+  async function refresh() {
+    const n = ++request.current;
     try {
-      const res = await fetch('/api/shifts', { signal });
-      if (!res.ok) {
-        throw new Error(`Failed to load shifts: ${res.statusText}`);
-      }
-      const json: ShiftsApiResponse = await res.json();
-      setData(json);
-      setError(null);
-      return json;
-    } catch (err) {
-      if (err instanceof Error && err.name !== 'AbortError') {
-        setError(err.message || 'Network error loading shifts');
-      }
-      return null;
-    } finally {
-      setLoading(false);
+      const r = await fetch('/api/shifts', { cache: 'no-store' });
+      if (!r.ok) throw Error();
+      const data: Workspace = await r.json();
+      if (request.current !== n) return;
+      set(data);
+      fail('');
+      if (!getPage())
+        location.replace('#' + (data.shifts.find((x) => !data.meta[x.id].archived)?.id || 'new'));
+    } catch {
+      if (n === request.current) fail('Cannot reach the local worker. Check the server and retry.');
     }
-  };
-
-  // Initial load & hash navigation listener
+  }
   useEffect(() => {
-    const controller = new AbortController();
-    fetchShifts(controller.signal);
-
-    const handleHashChange = () => {
-      const hash = window.location.hash.replace('#', '');
-      if (hash) {
-        setSelectedId(hash);
-        setIsCreating(false);
-      } else {
-        setSelectedId(null);
-        setIsCreating(true);
+    function change() {
+      setPage(getPage());
+      open(false);
+      say('');
+      fail('');
+      window.scrollTo(0, 0);
+    }
+    function key(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        open(false);
+        search('');
       }
-    };
-
-    window.addEventListener('hashchange', handleHashChange);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        open(true);
+        requestAnimationFrame(() => searchRef.current?.focus());
+      }
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key === 'Enter' &&
+        !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName ?? '')
+      ) {
+        e.preventDefault();
+        go('new');
+      }
+    }
+    window.addEventListener('hashchange', change);
+    window.addEventListener('keydown', key);
+    void refresh();
     return () => {
-      controller.abort();
-      window.removeEventListener('hashchange', handleHashChange);
+      window.removeEventListener('hashchange', change);
+      window.removeEventListener('keydown', key);
     };
   }, []);
-
-  // Poll every 2s when active shifts exist
+  const fast = d?.shifts.some((s) => s.state === 'running' || s.state === 'queued');
   useEffect(() => {
-    if (!data?.shifts.some((s) => s.state === 'queued' || s.state === 'running')) return;
-    const controller = new AbortController();
-    const interval = setInterval(() => {
-      fetchShifts(controller.signal);
-    }, 2000);
-
-    return () => {
-      controller.abort();
-      clearInterval(interval);
-    };
-  }, [data?.shifts]);
-
-  // Set initial selection or form state based on loaded shifts + hash
+    const timer = setInterval(
+      () => {
+        if (!busy && !document.hidden) void refresh();
+      },
+      fast ? 1750 : 30000,
+    );
+    return () => clearInterval(timer);
+  }, [fast, busy]);
   useEffect(() => {
-    if (!data) return;
-    const hash = window.location.hash.replace('#', '');
-    if (hash) {
-      setSelectedId(hash);
-      setIsCreating(false);
-    } else if (data.shifts.length > 0 && !selectedId && !isCreating) {
-      // Default to latest shift if no hash
-      const latest = data.shifts[0];
-      window.location.hash = latest.id;
-    } else if (data.shifts.length === 0 && !isCreating) {
-      if (!data.sample) setQuestion('');
-      setIsCreating(true);
-    }
-  }, [data]);
-
-  const handleSelectShift = (id: string) => {
-    window.location.hash = id;
-    setSelectedId(id);
-    setIsCreating(false);
-  };
-
-  const handleNewShiftClick = () => {
-    window.location.hash = '';
-    setSelectedId(null);
-    setIsCreating(true);
-    setParentId(undefined);
-    setSubmitError(null);
-    setQuestion(data?.sample ? example : '');
-    setMode('local');
-  };
-
-  // Handle shift actions: keep, discard, resume, cancel, narrow
-  const handleAction = async (action: ActionType) => {
-    if (!selectedId || !data) return;
-    const shift = data.shifts.find((s) => s.id === selectedId);
-    if (!shift) return;
-
-    if (action === 'narrow') {
-      // Prefill new form from selected question, mode inspect, parent id
-      setQuestion(shift.question);
-      setSubmitError(null);
-      setMode(data.model ? 'inspect' : 'local');
-      setParentId(shift.id);
-      window.location.hash = '';
-      setSelectedId(null);
-      setIsCreating(true);
-      return;
-    }
-
-    setActionBusy(true);
-    setError(null);
+    if (!notice) return;
+    const timer = setTimeout(() => say(''), 3200);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const shift = d?.shifts.find((s) => s.id === page);
+  async function update(action: string, body: object = {}, message = '') {
+    if (busy) return;
+    working(true);
+    fail('');
     try {
-      const res = await fetch(`/api/shifts/${selectedId}/${action}`, {
+      const path = action && shift ? '/' + shift.id + '/' + action : '';
+      const r = await fetch('/api/shifts' + path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify(body),
       });
-      if (!res.ok) {
-        throw new Error(`Action '${action}' failed: ${res.statusText}`);
-      }
-      await fetchShifts();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The action could not be completed');
+      const result = await r.json();
+      if (!r.ok) throw Error(result.error || 'Request failed');
+      await refresh();
+      if (!action) {
+        select('Inbox');
+        search('');
+        go(result.id);
+      } else if (message) say(message);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Request failed');
     } finally {
-      setActionBusy(false);
+      working(false);
     }
-  };
-
-  // Submit new shift form
-  const handleCreateSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (question.length < 5 || question.length > 600) {
-      setSubmitError('Question must be between 5 and 600 characters.');
-      return;
-    }
-    setSubmitBusy(true);
-    setSubmitError(null);
-
-    try {
-      const payload: { question: string; mode: string; parent?: string } = { question, mode };
-      if (parentId) {
-        payload.parent = parentId;
-      }
-
-      const res = await fetch('/api/shifts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        throw new Error(`Failed to start shift: ${res.statusText}`);
-      }
-
-      const newShift: Shift = await res.json();
-      const updated = await fetchShifts();
-
-      // Select the newly returned shift id
-      if (newShift && newShift.id) {
-        window.location.hash = newShift.id;
-        setSelectedId(newShift.id);
-        setIsCreating(false);
-      } else if (updated && updated.shifts.length > 0) {
-        const latest = updated.shifts[0];
-        window.location.hash = latest.id;
-        setSelectedId(latest.id);
-        setIsCreating(false);
-      }
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Failed to start shift');
-    } finally {
-      setSubmitBusy(false);
-    }
-  };
-
-  const selectedShift = data?.shifts.find((s) => s.id === selectedId) || null;
-  const isActive = selectedShift ? data?.active.includes(selectedShift.id) : false;
-
-  const modelAvailable = data?.model ?? false;
-
+  }
+  if (!d)
+    return (
+      <div className="loading">
+        {error || 'Opening your shifts…'}
+        {error && <button onClick={() => refresh()}>Retry</button>}
+      </div>
+    );
+  const name = (s: Shift) => d.meta[s.id]?.name || label(s);
+  const m = shift && d.meta[shift.id];
+  const inGroup = (s: Shift, f: string) =>
+    f === 'Archive'
+      ? d.meta[s.id].archived
+      : !d.meta[s.id].archived &&
+        (f === 'Inbox' || (f === 'Pinned' ? d.meta[s.id].pinned : s.state === 'held' && !s.owner));
+  const matches = d.shifts.filter(
+    (x) =>
+      inGroup(x, filter) &&
+      [name(x), x.id, x.source, x.question, x.mode, x.state, x.issue]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  const live = d.audits.find((a) => a.status === 'running');
+  const create = page === 'new' || page.startsWith('new/');
+  const parent = page.startsWith('new/') ? d.shifts.find((s) => s.id === page.split('/')[1]) : undefined;
+  const meta = (body: object, message: string) => update('meta', body, message);
   return (
-    <div className="raisha-app widescreen-container">
-      {/* Editorial Header */}
-      <header className="raisha-header">
-        <div className="raisha-brand">
-          <svg className="sunrise-svg" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
-            <path
-              d="M4 22h24M8 18c0-4.4 3.6-8 8-8s8 3.6 8 8M16 6V3M6.5 9.5l-2-2M25.5 9.5l2-2"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              fill="none"
-            />
-          </svg>
-          <span className="wordmark">Raisha</span>
-          <span className="subtitle">Overnight release review</span>
-        </div>
-        <div className="header-actions">
-          <button className="new-shift-btn" onClick={handleNewShiftClick} type="button">
-            <Plus size={16} /> New shift
+    <div className={'shell' + (drawer ? ' open' : '')}>
+      {drawer && <button className="veil" onClick={() => open(false)} aria-label="Close sidebar" />}
+      <aside>
+        <header>
+          <div className="brand">
+            <span>
+              <Sunrise />
+            </span>
+            Raisha
+          </div>
+          <button className="mobile" onClick={() => open(false)} aria-label="Close navigation">
+            <X />
           </button>
+        </header>
+        <button
+          className="primary new"
+          onClick={() => {
+            go('new');
+            open(false);
+          }}
+        >
+          <Plus />
+          New shift<kbd>⌘ ↵</kbd>
+        </button>
+        <div className="finder">
+          <Search />
+          <input
+            placeholder="Search shifts"
+            aria-label="Search shifts"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            ref={searchRef}
+          />
+          {query ? (
+            <button aria-label="Clear search" onClick={() => search('')}>
+              <X />
+            </button>
+          ) : (
+            <kbd>⌘ K</kbd>
+          )}
         </div>
-      </header>
-
-      {/* Main Two-Column Layout */}
-      <div className="raisha-main-layout">
-        {/* Narrow Aside: Shift history */}
-        <aside className="shift-history-aside">
-          <div className="aside-header">
-            <h2>Shift History</h2>
+        <nav>
+          {(
+            [
+              ['Inbox', Inbox],
+              ['Needs review', CircleAlert],
+              ['Pinned', Pin],
+              ['Archive', Archive],
+            ] as const
+          ).map(([f, Icon]) => (
+            <button
+              key={f}
+              className={filter === f && page !== 'audit' ? 'on' : ''}
+              onClick={() => {
+                select(f);
+                search('');
+              }}
+            >
+              <Icon />
+              {f}
+              <span>{d.shifts.filter((s) => inGroup(s, f)).length}</span>
+            </button>
+          ))}
+          <button onClick={() => go('audit')} className={page === 'audit' ? 'on' : ''}>
+            <MoonStar />
+            Overnight audit{live && <i className="dot" title="Running" />}
+          </button>
+        </nav>
+        <div className="sectionLabel">{filter === 'Inbox' ? 'Recent shifts' : filter}</div>
+        <div className="history">
+          {matches.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => {
+                go(s.id);
+                open(false);
+              }}
+              className={page === s.id ? 'current' : ''}
+            >
+              <span className="itemTitle">
+                {d.meta[s.id].pinned ? (
+                  <Pin />
+                ) : s.mode === 'repair' ? (
+                  <SquareTerminal />
+                ) : s.mode === 'inspect' ? (
+                  <AudioLines />
+                ) : (
+                  <Activity />
+                )}
+                <b>{name(s)}</b>
+              </span>
+              <small>
+                {stamp(s.createdAt)} ·{' '}
+                {s.owner === 'keep' ? 'Kept' : s.owner === 'discard' ? 'Set aside' : s.state}
+              </small>
+            </button>
+          ))}
+          {!matches.length && (
+            <p>{query ? 'No matches' : filter === 'Inbox' ? 'No shifts yet' : 'Nothing here yet'}</p>
+          )}
+        </div>
+        <footer>
+          <button onClick={() => go('setup')}>
+            <Settings2 />
+            Workspace
+          </button>
+          <div className="local">
+            <i className="dot" />
+            Local worker
           </div>
-
-          {loading && !data && <div className="aside-loading">Loading shifts...</div>}
-
-          {error && !data && (
-            <div className="aside-error">
-              <AlertCircle size={14} /> {error}
-              <button onClick={() => fetchShifts()} className="retry-btn">
-                Retry
+        </footer>
+      </aside>
+      <div className="work">
+        <header className="topbar">
+          <button className="mobile" aria-label="Navigation" onClick={() => open(true)}>
+            <PanelLeft />
+          </button>
+          <span className="smallBrand">Raisha</span>
+          <span className="crumb">
+            Shifts <ChevronRight />
+          </span>
+          <strong>
+            {create
+              ? 'New shift'
+              : page === 'audit'
+                ? 'Overnight audit'
+                : page === 'setup'
+                  ? 'Workspace'
+                  : (shift?.source ?? 'Review')}
+          </strong>
+          <div className="spacer" />
+          {shift && m && (
+            <>
+              <button
+                title={m.pinned ? 'Unpin' : 'Pin shift'}
+                aria-pressed={!!m.pinned}
+                onClick={() => meta({ pinned: !m.pinned }, m.pinned ? 'Unpinned' : 'Pinned')}
+              >
+                <Pin />
               </button>
-            </div>
+              <button
+                title="Copy local link"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(location.href);
+                    say('Local link copied');
+                  } catch {
+                    fail('Clipboard unavailable. Copy the address from the browser.');
+                  }
+                }}
+              >
+                <Link2 />
+              </button>
+              <button
+                title={m.archived ? 'Restore' : 'Archive'}
+                disabled={fast && d.active.includes(shift.id)}
+                onClick={() =>
+                  meta({ archived: !m.archived }, m.archived ? 'Restored to inbox' : 'Archived')
+                }
+              >
+                {m.archived ? <ArchiveRestore /> : <Archive />}
+              </button>
+              <button
+                className="outlined"
+                title="Export report"
+                onClick={() => saveText(report(shift), 'review-' + shift.id + '.md')}
+              >
+                <Download />
+                <span>Export</span>
+              </button>
+            </>
           )}
-
-          <div className="shift-list">
-            {data?.shifts.map((shift) => {
-              const isSel = shift.id === selectedId && !isCreating;
-              const isAct = data.active.includes(shift.id);
-              const dateStr = new Date(shift.createdAt).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-              });
-
-              return (
-                <button
-                  type="button"
-                  key={shift.id}
-                  className={`shift-item ${isSel ? 'selected' : ''} ${isAct ? 'active-shift' : ''}`}
-                  onClick={() => handleSelectShift(shift.id)}
-                >
-                  <div className="shift-item-top">
-                    <span className="shift-mode-tag">{shift.mode}</span>
-                    <span className={`state-pill state-${shift.state}`}>
-                      {isAct && <span className="pulse-dot"></span>}
-                      {shift.state}
-                    </span>
-                  </div>
-                  <p className="shift-item-question">{shift.question}</p>
-                  <div className="shift-item-footer">
-                    <span className="shift-time">
-                      <Clock size={12} /> {dateStr}
-                    </span>
-                    <ChevronRight size={14} className="chevron" />
-                  </div>
-                </button>
-              );
-            })}
-            {data?.shifts.length === 0 && !loading && (
-              <div className="empty-history">
-                No shifts recorded yet. Start your first overnight review.
-              </div>
-            )}
+          <button title="Refresh" onClick={() => refresh()}>
+            <RefreshCw />
+          </button>
+        </header>
+        {error && (
+          <div className="alert" role="alert">
+            {error}
+            <button onClick={() => refresh()}>Retry</button>
           </div>
-        </aside>
-
-        {/* Right Main Area */}
-        <main className="raisha-content-area">
-          {error && data && (
-            <div className="banner-error">
-              <AlertCircle size={16} /> {error}
-            </div>
-          )}
-
-          {isCreating ? (
-            <div className="new-shift-card">
-              <div className="form-header">
-                <h2>What should Raisha check?</h2>
-                <div className="context-pills">
-                  {data?.source && (
-                    <span className="context-pill">
-                      <FileCode size={14} /> <code>{data.source}</code>
-                    </span>
-                  )}
-                  {data?.cases !== undefined && (
-                    <span className="context-pill">
-                      <Layers size={14} /> {data.cases} contract cases
-                    </span>
-                  )}
-                  {data?.sample && <span className="context-pill sample-badge">Sample mode</span>}
-                </div>
-              </div>
-
-              <form onSubmit={handleCreateSubmit} className="new-shift-form">
-                <div className="field-group">
-                  <label htmlFor="question-input">
-                    Assignment <span className="char-count">{question.length}/600</span>
-                  </label>
-                  <textarea
-                    id="question-input"
-                    value={question}
-                    onChange={(e) => setQuestion(e.target.value)}
-                    minLength={5}
-                    maxLength={600}
-                    required
-                    rows={4}
-                    placeholder="Enter what Raisha should check..."
-                  />
-                  <small className="field-help">
-                    Only the configured file is in scope. Raisha never merges changes.
-                  </small>
-                </div>
-
-                <div className="field-group">
-                  <label>Permission</label>
-                  <div className="radio-options">
-                    <label className={`radio-label ${mode === 'local' ? 'checked' : ''}`}>
-                      <input
-                        type="radio"
-                        name="mode"
-                        value="local"
-                        checked={mode === 'local'}
-                        onChange={() => setMode('local')}
-                      />
-                      <div className="radio-content">
-                        <strong>Local</strong>
-                        <span>Checks only (no model required)</span>
-                      </div>
-                    </label>
-
-                    <label
-                      className={`radio-label ${!modelAvailable ? 'disabled' : ''} ${mode === 'inspect' ? 'checked' : ''}`}
-                    >
-                      <input
-                        type="radio"
-                        name="mode"
-                        value="inspect"
-                        checked={mode === 'inspect'}
-                        onChange={() => modelAvailable && setMode('inspect')}
-                        disabled={!modelAvailable}
-                      />
-                      <div className="radio-content">
-                        <strong>Inspect</strong>
-                        <span>Investigate with Omega {!modelAvailable && '(model offline)'}</span>
-                      </div>
-                    </label>
-
-                    <label
-                      className={`radio-label ${!modelAvailable ? 'disabled' : ''} ${mode === 'repair' ? 'checked' : ''}`}
-                    >
-                      <input
-                        type="radio"
-                        name="mode"
-                        value="repair"
-                        checked={mode === 'repair'}
-                        onChange={() => modelAvailable && setMode('repair')}
-                        disabled={!modelAvailable}
-                      />
-                      <div className="radio-content">
-                        <strong>Repair</strong>
-                        <span>Propose a patch with Tirion {!modelAvailable && '(model offline)'}</span>
-                      </div>
-                    </label>
-                  </div>
-                </div>
-
-                {mode !== 'local' && (
-                  <div className="consent-box">
-                    <ShieldAlert size={18} className="consent-icon" />
-                    <span>
-                      {mode === 'repair'
-                        ? 'Omega and Tirion receive the assignment, measurements and authorized sample files.'
-                        : 'Omega receives the assignment, contract and measurements.'}
-                    </span>
-                  </div>
-                )}
-
-                {parentId && (
-                  <div className="parent-indicator">
-                    <span>
-                      Based on shift <code>{parentId}</code>
-                    </span>
-                    <button type="button" onClick={() => setParentId(undefined)} className="clear-parent">
-                      Clear parent
-                    </button>
-                  </div>
-                )}
-
-                {submitError && (
-                  <div className="form-error">
-                    <AlertCircle size={16} /> {submitError}
-                  </div>
-                )}
-
-                <div className="form-actions">
-                  <button
-                    type="submit"
-                    className="submit-shift-btn"
-                    disabled={submitBusy || question.trim().length < 5 || Boolean(data?.active.length)}
-                  >
-                    {submitBusy
-                      ? 'Starting shift…'
-                      : data?.active.length
-                        ? 'Another shift is running'
-                        : 'Start shift'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          ) : selectedShift ? (
+        )}
+        {notice && (
+          <div className="toast" role="status">
+            <Check />
+            {notice}
+          </div>
+        )}
+        <main>
+          {create ? (
+            <section className="page">
+              <h1>{parent ? 'Follow-up shift' : 'New shift'}</h1>
+              <Composer key={page} data={d} parent={parent} start={(v) => update('', v)} busy={busy} />
+            </section>
+          ) : page === 'setup' ? (
+            <Setup d={d} />
+          ) : page === 'audit' ? (
+            <AuditView d={d} />
+          ) : shift && m ? (
             <Brief
-              key={selectedShift.id}
-              s={selectedShift}
-              action={handleAction}
-              busy={actionBusy}
-              active={isActive}
+              key={shift.id}
+              s={shift}
+              m={m}
+              d={d}
+              name={name(shift)}
+              busy={busy}
+              update={update}
+              go={go}
             />
           ) : (
-            <div className="empty-selection">
-              <p>Select a shift from history or start a new one.</p>
-              <button className="new-shift-btn" onClick={handleNewShiftClick}>
-                <Plus size={16} /> New shift
-              </button>
-            </div>
+            <div className="panel">Select a saved shift or start a new one.</div>
           )}
         </main>
       </div>
     </div>
   );
 }
-
-createRoot(document.getElementById('root')!).render(<Main />);
+createRoot(document.getElementById('root')!).render(<App />);

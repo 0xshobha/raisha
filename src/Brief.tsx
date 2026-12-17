@@ -1,218 +1,552 @@
-import { briefing } from './briefing.ts';
 import { useState } from 'react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  ChevronRight,
+  ChevronDown,
+  GitBranch,
+  LockKeyhole,
+  Clock3,
+  History,
+  FileCode2,
+  ShieldCheck,
+  ShieldAlert,
+  CircleCheck,
+  CircleDashed,
+  FileText,
+  Headphones,
+  MessageSquare,
+  Plus,
+  PenLine,
+  RotateCcw,
+  Square,
+  Send,
+  MicVocal,
+} from 'lucide-react';
 import type { Shift } from './store.ts';
-import { Download, Volume2, ArrowUpRight } from 'lucide-react';
-interface BriefProps {
+import type { Workspace, Meta } from './workspace.ts';
+import Player from './Player.tsx';
+import { Dawn } from './Dawn.tsx';
+import { Activity } from './Activity.tsx';
+import { Changes } from './Changes.tsx';
+import { Checks } from './Checks.tsx';
+import { briefing } from './briefing.ts';
+import { answer } from './evidence.ts';
+
+const time = (d: string) =>
+  new Date(d).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+const tabs = ['overview', 'changes', 'checks', 'activity'] as const;
+type Props = {
   s: Shift;
-  action: (name: 'keep' | 'discard' | 'cancel' | 'resume' | 'restrict' | 'narrow') => void;
+  m: Meta;
+  d: Workspace;
+  name: string;
   busy: boolean;
-  active?: boolean;
-}
-
-export default function Brief({ s, action, busy, active }: BriefProps) {
-  const [downloading, setDownloading] = useState(false);
-
-  const handleDownloadPatch = () => {
-    if (!s.patch) return;
-    setDownloading(true);
-    try {
-      const blob = new Blob([s.patch], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `shift-${s.id}-${s.revision || 'patch'}.diff`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } finally {
-      setDownloading(false);
-    }
+  update: (action: string, body?: object, message?: string) => Promise<void>;
+  go: (path: string) => void;
+};
+export default function Brief({ s, m, d, name, busy, update, go }: Props) {
+  const [tab, view] = useState<(typeof tabs)[number]>('overview');
+  const [note, write] = useState('');
+  const [edit, rename] = useState(false);
+  const [title, titleChange] = useState(name);
+  const [q, ask] = useState('');
+  const [result, reply] = useState<ReturnType<typeof answer>>();
+  const [transcript, read] = useState(false);
+  const running = ['running', 'queued'].includes(s.state),
+    active = d.active.includes(s.id);
+  const hasReview = !!s.review && ['held', 'review'].includes(s.state) && !s.invalid;
+  const stale = d.digest !== s.digest;
+  const before = s.baseline ?? [],
+    after = s.after ?? [],
+    fail = before.filter((b) => b.actual !== b.expected);
+  const highlighted = fail.find((b) => b.input === 1800) ?? fail[0] ?? before[0];
+  const changed = highlighted && after.find((r) => r.input === highlighted.input);
+  const passed = (after.length ? after : before).filter((b) => b.actual === b.expected).length;
+  const resumes = s.events.filter((e) => e.step === 'resume').length;
+  const patchCount = s.events.filter((e) => e.step === 'patch').length;
+  const checkOK = !!s.regression?.green && s.regression.red && after.length > 0 && passed === after.length;
+  const gate = s.patch ? s.candidateGate : s.gate;
+  const gateOK = gate?.state === 'passed';
+  const audit = d.audits.find((a) => a.id === s.id);
+  const sample = s.sample !== false;
+  const badge = running
+    ? active
+      ? 'In progress'
+      : 'Interrupted'
+    : s.invalid
+      ? 'Evidence changed'
+      : s.owner === 'keep'
+        ? 'Kept'
+        : s.owner === 'discard'
+          ? 'Set aside'
+          : s.state === 'held'
+            ? 'Needs review'
+            : s.state === 'review'
+              ? 'Ready for review'
+              : s.state;
+  const readout = s.invalid
+    ? 'Saved evidence changed'
+    : sample && changed && highlighted?.input === 1800 && changed.actual === 30
+      ? 'The patch displays 30 minutes for 1,800 seconds.'
+      : s.decision || 'Reviewing the recorded measurements';
+  const send = (question: string) => {
+    ask(question);
+    reply(answer(s, question));
   };
-
-  const [withdrawn, setWithdrawn] = useState(false);
-  const running = s.state === 'running' || s.state === 'queued';
-  const [audioFailed, setAudioFailed] = useState(false);
-  const count = (s.after ?? s.baseline ?? []).filter((r) => r.expected === r.actual).length;
-  const ready = !!s.review && ['held', 'review'].includes(s.state);
+  const facts = [
+    {
+      title: 'Original measurements',
+      detail: before.length
+        ? `${fail.length} of ${before.length} cases failed`
+        : 'Waiting for measurements',
+      ok: !!before.length,
+    },
+    {
+      title: s.patch ? 'Regression test' : 'Scope',
+      detail: s.patch
+        ? checkOK
+          ? 'Failed before · passed after'
+          : 'Proof incomplete'
+        : s.mode === 'repair'
+          ? 'No confirmed patch'
+          : 'Read only',
+      ok: s.patch ? checkOK : s.mode !== 'repair',
+    },
+    {
+      title: s.patch ? 'Candidate gate' : 'Base gate',
+      detail: gate?.reason ?? (s.patch ? 'Awaiting SonarQube analysis' : 'Waiting for analysis'),
+      ok: gateOK,
+    },
+  ];
   return (
-    <article className="brief">
-      <div className="eyebrow">
-        {s.sample !== false ? 'Delivery sample' : 'Contract review'} · {s.mode} · {s.state}
-      </div>
-      <h1>{s.decision || (active ? 'Checking the release…' : 'Resume the interrupted shift')}</h1>
-      <blockquote>{s.question}</blockquote>
-      {s.failure && <p role="alert">{s.failure}</p>}
-      {running && (
-        <div className="actions">
-          <p aria-live="polite">{s.events.at(-1)?.step.replaceAll('_', ' ')}</p>
-          <button onClick={() => action(active ? 'cancel' : 'resume')} disabled={busy}>
-            {active ? 'Stop shift' : 'Resume shift'}
-          </button>
-        </div>
-      )}
-      {active && s.mode === 'repair' && !s.intent && (
-        <button
-          disabled={busy || withdrawn}
-          onClick={() => {
-            setWithdrawn(true);
-            action('restrict');
-          }}
-        >
-          {withdrawn ? 'Requested read only' : 'Switch to read only'}
-        </button>
-      )}
-      {s.state === 'failed' && (
-        <button disabled={busy} onClick={() => action('resume')}>
-          Retry from checkpoint
-        </button>
-      )}
-      {ready && (
-        <section className="story">
-          <div className="listen">
-            <Volume2 size={19} />
-            <strong>Morning briefing</strong>
-            {audioFailed ? (
-              <span>Audio unavailable. Read the transcript below.</span>
-            ) : (
-              <audio
-                aria-label="Morning briefing"
-                controls
-                preload="metadata"
-                onError={() => setAudioFailed(true)}
-                src={`/api/shifts/${s.id}/voice`}
+    <>
+      <div className="heading">
+        <div className="titleLine">
+          {edit ? (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await update('meta', { name: title }, 'Title updated');
+                rename(false);
+              }}
+            >
+              <input
+                value={title}
+                aria-label="Title"
+                required
+                autoFocus
+                maxLength={85}
+                minLength={2}
+                onChange={(e) => titleChange(e.target.value)}
               />
-            )}
-          </div>
-          <p>{briefing(s)}</p>
-        </section>
-      )}
-      {s.patch && (
-        <p className="hold">
-          {s.candidateGate
-            ? 'Candidate gate · ' + s.candidateGate.state + ' · ' + s.candidateGate.revision.slice(0, 8)
-            : 'No candidate analysis yet. The patch stays local.'}
+              <button className="primary">Save</button>
+              <button type="button" onClick={() => rename(false)}>
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <h1>
+              {name}
+              <button aria-label="Rename shift" onClick={() => rename(true)}>
+                <PenLine />
+              </button>
+            </h1>
+          )}
+          <span className={'badge ' + (s.state === 'held' && !s.owner ? 'amber' : '')}>
+            {s.state === 'held' && !s.owner ? <CircleDashed /> : <Clock3 />}
+            {badge}
+          </span>
+        </div>
+        <div className="sub">
+          <span>
+            <GitBranch />
+            {sample ? 'Delivery sample' : s.source}
+          </span>
+          <code>{s.revision.slice(0, 8) || 'Unversioned'}</code>
+          <span>
+            <Clock3 />
+            {time(s.createdAt)}
+          </span>
+          {resumes > 0 && (
+            <button onClick={() => view('activity')}>
+              <History />
+              Recovered {resumes}×
+            </button>
+          )}
+        </div>
+      </div>
+      {stale && (
+        <p className="alert">
+          Source changed or unavailable. The saved evidence belongs to an earlier snapshot.
         </p>
       )}
-      {!running && (
-        <div className="actions">
-          {s.owner ? (
-            <strong>{s.owner === 'keep' ? 'Kept for review' : 'Set aside'}</strong>
-          ) : (
-            s.patch &&
-            ['held', 'review'].includes(s.state) && (
+      {s.invalid && (
+        <p className="alert">Evidence changed. Start a fresh review before using these results.</p>
+      )}
+      <div className="layout">
+        <div className="content">
+          <section className="audioCard">
+            <Dawn />
+            <div className="voiceText">
+              <div className="eyeline">
+                {hasReview ? (
+                  <>
+                    <Headphones />
+                    Morning briefing
+                  </>
+                ) : (
+                  <>
+                    <MicVocal />
+                    {running ? 'Shift in progress' : 'Local review'}
+                  </>
+                )}
+              </div>
+              <h2>
+                {running
+                  ? active
+                    ? s.events.at(-1)?.step.replaceAll('_', ' ')
+                    : 'Resume this shift from its checkpoint'
+                  : readout}
+              </h2>
+              {hasReview ? (
+                <Player id={s.id} />
+              ) : (
+                <p>
+                  {s.failure ||
+                    (running
+                      ? 'You can safely leave this page.'
+                      : 'Open the checks below for the measured results.')}
+                </p>
+              )}
+            </div>
+          </section>
+          {hasReview && (
+            <div className="transcript">
+              <button aria-expanded={transcript} onClick={() => read(!transcript)}>
+                <FileText />
+                {transcript ? 'Hide' : 'Show'} transcript <ChevronDown />
+              </button>
+              {transcript && <p>{briefing(s)}</p>}
+            </div>
+          )}
+          <div className="tabs">
+            {tabs.map((t) => (
+              <button key={t} aria-pressed={tab === t} onClick={() => view(t)}>
+                {t}
+                {t !== 'overview' && (
+                  <span>
+                    {t === 'activity'
+                      ? s.events.length
+                      : t === 'changes'
+                        ? s.patch
+                          ? 2
+                          : 0
+                        : before.length}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          {tab === 'changes' &&
+            (s.patch && s.hash ? (
+              <Changes patch={s.patch} hash={s.hash} />
+            ) : (
+              <div className="panel">This shift has no recorded patch.</div>
+            ))}
+          {tab === 'checks' && <Checks s={s} />}
+          {tab === 'activity' && <Activity s={s} />}
+          {tab === 'overview' && (
+            <>
+              {highlighted && (
+                <section className="comparison">
+                  <div className="split">
+                    <h2>Contract checks</h2>
+                    <button className="text" onClick={() => view('checks')}>
+                      All {before.length} cases
+                      <ChevronRight />
+                    </button>
+                  </div>
+                  <div className="resultbox">
+                    <div className="sampleline">
+                      <code>
+                        {sample ? 'estimateMinutes' : s.source}({highlighted.input})
+                      </code>
+                      <span>
+                        Expected {highlighted.expected}
+                        {sample ? ' min' : ''}
+                      </span>
+                    </div>
+                    <div className="compare">
+                      <div>
+                        <small>Original</small>
+                        <strong className={highlighted.actual !== highlighted.expected ? 'bad' : ''}>
+                          {highlighted.actual.toLocaleString()}
+                          {sample && <em>min</em>}
+                        </strong>
+                      </div>
+                      <ArrowRight />
+                      <div>
+                        <small>{changed ? 'Proposed' : 'Expected'}</small>
+                        <strong className={changed?.actual === highlighted.expected ? 'good' : ''}>
+                          {(changed?.actual ?? highlighted.expected).toLocaleString()}
+                          {sample && <em>min</em>}
+                        </strong>
+                      </div>
+                      <div className="score">
+                        <small>{changed ? 'Patch' : 'Original'} checks</small>
+                        <strong>
+                          {passed}
+                          <em>/ {before.length}</em>
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
+              {s.patch && (
+                <section>
+                  <div className="split">
+                    <h2>Proposed change</h2>
+                    <button className="text" onClick={() => view('changes')}>
+                      Full diff
+                      <ChevronRight />
+                    </button>
+                  </div>
+                  <div className="overviewDiff">
+                    <div>
+                      <FileCode2 />
+                      {s.source}
+                    </div>
+                    {s.patch
+                      .split('--- /dev/null')[0]
+                      .split('\n')
+                      .filter((l) => /^[+-](?![+-])/.test(l))
+                      .slice(0, 6)
+                      .map((l, i) => (
+                        <pre key={i} className={l[0] === '+' ? 'add' : 'del'}>
+                          {l}
+                        </pre>
+                      ))}
+                  </div>
+                  {sample && (
+                    <p className="legacy">
+                      <LockKeyhole />
+                      Legacy client unchanged. Its time unit is undocumented.
+                    </p>
+                  )}
+                </section>
+              )}
+              {audit && (
+                <button className="auditLink" onClick={() => go('audit')}>
+                  <History />
+                  Overnight audit · {audit.tested} inputs · {audit.status}
+                  <ChevronRight />
+                </button>
+              )}
+              <section className="ask">
+                <h2>Ask about this shift</h2>
+                <div className="chips">
+                  {['Why is this held?', 'What changed?', 'Did it restart?'].map((x) => (
+                    <button key={x} onClick={() => send(x)}>
+                      {x}
+                    </button>
+                  ))}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    send(q);
+                  }}
+                >
+                  <input
+                    aria-label="Ask about recorded evidence"
+                    placeholder="Ask about a check, file or restart"
+                    value={q}
+                    onChange={(e) => {
+                      ask(e.target.value);
+                      reply(undefined);
+                    }}
+                    maxLength={180}
+                    required
+                  />
+                  <button aria-label="Ask">
+                    <Send />
+                  </button>
+                </form>
+                {result && (
+                  <div role="status">
+                    <p>{result.message}</p>
+                    {hasReview && (
+                      <div className="spoken">
+                        <Player key={q} id={s.id} question={q} />
+                      </div>
+                    )}
+                    {result.tab !== 'overview' && (
+                      <button className="text" onClick={() => view(result.tab)}>
+                        See {result.tab}
+                        <ChevronRight />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+              <details>
+                <summary>Assignment</summary>
+                <p>{s.question}</p>
+                {s.issue && (
+                  <a href={s.issue} target="_blank" rel="noreferrer">
+                    Open issue <ArrowUpRight />
+                  </a>
+                )}
+                {s.parent && <button onClick={() => go(s.parent!)}>View parent shift</button>}
+                <code>Snapshot {s.digest}</code>
+              </details>
+              {s.assessment && (
+                <details>
+                  <summary>Investigator notes</summary>
+                  <pre>{s.assessment}</pre>
+                </details>
+              )}
+              {s.review && (
+                <details>
+                  <summary>Reviewer notes · model interpretation</summary>
+                  <pre>{s.review}</pre>
+                </details>
+              )}
+            </>
+          )}
+        </div>
+        <div className="rail">
+          <section className="panel decision">
+            <div className="split">
+              <h2>Release decision</h2>
+              {gateOK ? <ShieldCheck className="good" /> : <ShieldAlert className="warn" />}
+            </div>
+            {facts.map((f) => (
+              <div className="fact" key={f.title}>
+                {f.ok ? <CircleCheck className="good" /> : <CircleDashed className="warn" />}
+                <div>
+                  <strong>{f.title}</strong>
+                  <p>{f.detail}</p>
+                </div>
+              </div>
+            ))}
+            {gate?.url && (
+              <a href={gate.url} target="_blank" rel="noreferrer">
+                Open analysis <ArrowUpRight />
+              </a>
+            )}
+            {s.patch && (
+              <details>
+                <summary>Gate details</summary>
+                <p>Base · {s.gate?.reason}</p>
+                <p>Proposal · {s.candidateGate?.reason ?? 'No analysis linked to this patch.'}</p>
+                <code>{s.hash}</code>
+              </details>
+            )}
+            {running && active && s.mode === 'repair' && !s.intent && (
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => update('restrict', {}, 'Read-only request recorded')}
+              >
+                Switch to read only
+              </button>
+            )}
+            {active && (
+              <button className="outlined wide" disabled={busy} onClick={() => update('cancel')}>
+                <Square />
+                Stop shift
+              </button>
+            )}
+            {!active && (running || s.state === 'failed') && (
+              <button className="primary" disabled={busy} onClick={() => update('resume')}>
+                <RotateCcw />
+                Resume shift
+              </button>
+            )}
+            {s.patch && !s.invalid && !s.owner && ['held', 'review'].includes(s.state) && (
               <>
-                <button disabled={busy} className="primary" onClick={() => action('keep')}>
+                <button
+                  className="primary"
+                  disabled={busy || stale}
+                  onClick={() => update('keep', {}, 'Kept for local review')}
+                >
                   Keep for review
                 </button>
-                <button disabled={busy} onClick={() => action('discard')}>
+                <button
+                  className="outlined wide"
+                  disabled={busy || stale}
+                  onClick={() => update('discard', {}, 'Proposal set aside')}
+                >
                   Set aside
                 </button>
+                <small>Your decision stays local.</small>
               </>
-            )
+            )}
+            {s.owner && <p>{s.owner === 'keep' ? 'Kept for local review' : 'Set aside'} · No merge</p>}
+          </section>
+          {resumes > 0 && (
+            <button className="recovery" onClick={() => view('activity')}>
+              <History />
+              <div>
+                <strong>Recovered from checkpoint</strong>
+                <p>
+                  {resumes} {resumes === 1 ? 'resume' : 'resumes'} · {patchCount} saved{' '}
+                  {patchCount === 1 ? 'patch' : 'patches'}
+                </p>
+              </div>
+              <ChevronRight />
+            </button>
           )}
-          <button disabled={busy} onClick={() => action('narrow')}>
-            Start follow-up <ArrowUpRight size={15} />
-          </button>
+          {!running && (
+            <button className="outlined wide" onClick={() => go(stale ? 'new' : 'new/' + s.id)}>
+              <Plus />
+              {stale ? 'New shift' : 'Start follow-up'}
+            </button>
+          )}
+          <section className="notes">
+            <h3>
+              <MessageSquare />
+              Review notes
+            </h3>
+            {m.notes.map((n) => (
+              <div key={n.at}>
+                <p>{n.text}</p>
+                <small>{time(n.at)}</small>
+              </div>
+            ))}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await update('meta', { note }, 'Note saved');
+                write('');
+              }}
+            >
+              <textarea
+                aria-label="Review note"
+                placeholder="Add a private note…"
+                rows={2}
+                value={note}
+                maxLength={700}
+                onChange={(e) => write(e.target.value)}
+              />
+              {note && (
+                <button className="outlined" disabled={busy || !note.trim()}>
+                  Save note
+                </button>
+              )}
+            </form>
+          </section>
         </div>
-      )}
-      {s.baseline && (
-        <section className="metrics">
-          <h2>
-            Contract checks{' '}
-            <span>
-              {count} of {s.baseline.length} passed
-            </span>
-          </h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Input</th>
-                <th>Expected</th>
-                <th>Original</th>
-                {s.after && <th>Patch</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {s.baseline.map((b, i) => (
-                <tr key={i}>
-                  <td>{b.input}</td>
-                  <td>{b.expected}</td>
-                  <td className={b.actual === b.expected ? 'good' : 'bad'}>
-                    {b.actual}
-                    {b.actual !== b.expected ? ' ×' : ''}
-                  </td>
-                  {s.after && (
-                    <td className={s.after[i].actual === b.expected ? 'good' : 'bad'}>
-                      {s.after[i].actual} {s.after[i].actual === b.expected ? '✓' : '×'}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-      {s.patch && (
-        <details>
-          <summary>Tirion patch · {s.source}</summary>
-          <button onClick={handleDownloadPatch} disabled={downloading}>
-            <Download size={16} /> Save diff
-          </button>
-          <pre>{s.patch}</pre>
-          <code>SHA-256 {s.hash}</code>
-        </details>
-      )}
-      {s.regression && (
-        <details>
-          <summary>
-            Regression test ·{' '}
-            {s.regression.red && s.regression.green ? 'failed before, passed after' : 'inconclusive'}
-          </summary>
-          <h3>Original</h3>
-          <pre>{s.regression.before}</pre>
-          <h3>Candidate</h3>
-          <pre>{s.regression.after}</pre>
-        </details>
-      )}
-      {s.candidateGate && (
-        <details>
-          <summary>Candidate analysis · {s.candidateGate.state}</summary>
-          <p>{s.candidateGate.reason}</p>
-          <code>{s.candidateGate.revision}</code>
-          {s.candidateGate.url && <a href={s.candidateGate.url}>Open SonarQube</a>}
-        </details>
-      )}
-      {s.review && (
-        <details>
-          <summary>Reviewer’s interpretation · may contain errors</summary>
-          <pre>{s.review}</pre>
-        </details>
-      )}
-      {s.assessment && (
-        <details>
-          <summary>Investigator’s notes</summary>
-          <pre>{s.assessment}</pre>
-        </details>
-      )}
-      <details>
-        <summary>Base SonarQube gate · {s.gate?.state ?? 'waiting'}</summary>
-        <p>{s.gate?.reason}</p>
-        {s.gate?.url && <a href={s.gate.url}>Open analysis</a>}
-        <p>Base revision · {s.revision || 'unversioned'}</p>
-        <code>Snapshot {s.digest}</code>
-      </details>
-      <details>
-        <summary>Shift history · {s.events.length} events</summary>
-        <code>{s.id}</code>
-        <ol className="timeline">
-          {s.events.map((e, i) => (
-            <li key={i}>
-              <time>{e.at}</time> <strong>{e.step}</strong> {e.detail}
-            </li>
-          ))}
-        </ol>
-      </details>
-    </article>
+      </div>
+    </>
   );
 }

@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdtempSync, writeFileSync, rmSync, appendFileSync } from 'node:fs';
+import { create } from '../src/assignment.ts';
+import { load, save, folder } from '../src/store.ts';
+import { work } from '../src/engine.ts';
+import { overview, editMeta } from '../src/workspace.ts';
+import { audits } from '../src/audit.ts';
+import { belongs } from '../src/Activity.tsx';
+import { answer, report, csv } from '../src/evidence.ts';
+import { voice } from '../src/voice.ts';
+
+const home = mkdtempSync(join(tmpdir(), 'raisha-review-'));
+process.env.RAISHA_HOME = home;
+delete process.env.RAISHA_TARGET;
+delete process.env.SONAR_PROJECT_KEY;
+test.after(() => rmSync(home, { recursive: true, force: true }));
+const local = { mode: 'local', question: 'Private workspace request', title: 'Test shift' };
+
+test('timeline recovery filter includes resume and excludes ordinary decisions', () => {
+  assert.ok(belongs('resume', 'recovery'));
+  assert.ok(belongs('retry', 'recovery'));
+  assert.ok(!belongs('owner', 'recovery'));
+  assert.ok(belongs('owner', 'decisions'));
+});
+test('source assignment rejects credentials and unknown parents', () => {
+  assert.throws(() => create({ ...local, issue: 'https://user:example@host.tld/x' }));
+  assert.throws(() => create({ ...local, parent: '0000000000000000' }));
+  assert.throws(() => create({ ...local, issue: 'https://example.com/x?data=123' }));
+});
+test('note, title and archive persist separately from measurements and report', async () => {
+  const s = create(local);
+  assert.throws(() => editMeta(s.id, { archived: true }));
+  const result = await work(s.id);
+  editMeta(s.id, { name: 'Personal title', note: 'A private note', pinned: true, archived: true });
+  const record = overview([result], []).meta[s.id];
+  assert.ok(record.pinned && record.archived);
+  assert.equal(record.name, 'Personal title');
+  assert.equal(record.notes[0].text, 'A private note');
+  assert.throws(() => editMeta(s.id, { state: 'review' }));
+  assert.deepEqual(load(s.id), result);
+  assert.doesNotMatch(report(result), /private|personal/i);
+  assert.equal(csv(result).split('\n').length, 8);
+  const follow = create({ ...local, parent: s.id });
+  assert.equal(follow.digest, s.digest);
+  process.env.RAISHA_TARGET = join(home, 'missing');
+  try {
+    assert.ok(overview([s], []).error);
+    assert.equal(overview([s], []).shifts.length, 1);
+  } finally {
+    delete process.env.RAISHA_TARGET;
+  }
+});
+test('a changed snapshot on resume is held without running any provider', async () => {
+  const s = create({ ...local, mode: 'repair' });
+  s.state = 'running';
+  save(s);
+  appendFileSync(join(folder(s.id), 'original', s.source), '// drift');
+  const result = await work(s.id);
+  assert.equal(result.invalid, true);
+  assert.equal(result.state, 'held');
+  assert.equal(result.intent, undefined);
+});
+test('questions use measured inputs and acknowledge missing data', async () => {
+  const s = await work(create(local).id);
+  assert.match(answer(s, 'Why 1,800?').message, /original returned 1800/);
+  assert.match(answer(s, '999?').message, /not measured/);
+  assert.match(answer(s, 'Who is on call?').message, /I can check/);
+  s.events.push({ at: new Date().toISOString(), step: 'resume', detail: 'saved' });
+  assert.match(answer(s, 'Did it restart?').message, /resumed 1 time/);
+  s.review = 'Model claim must not be spoken';
+  assert.notDeepEqual(await voice(s), await voice(s, 'Did it restart?'));
+});
+test('partial log, stalled log, gaps, and terminal pass are distinguished', () => {
+  const session = 'a'.repeat(16),
+    id = 'b'.repeat(16),
+    start = Date.UTC(2026, 0, 1);
+  const path = join(home, session + '.jsonl');
+  function row(pass: number, event: string, payload: object = {}) {
+    const elapsedMs = pass * 900000;
+    return (
+      JSON.stringify({
+        session,
+        id,
+        event,
+        pass,
+        at: new Date(start + elapsedMs).toISOString(),
+        elapsedMs,
+        ...payload,
+      }) + '\n'
+    );
+  }
+  let text = row(0, 'start');
+  for (let pass = 0; pass < 29; pass++) {
+    text += row(pass, 'verification', {
+      fromSeconds: pass * 300,
+      toSeconds: pass * 300 + 299,
+      baseline: { misses: 100 },
+      candidate: { misses: 1 },
+    });
+    text += row(pass, 'omega', { detail: 'ignored' });
+    if (!pass) {
+      writeFileSync(path, text + '{');
+      assert.equal(audits(home, start)[0].tested, 0);
+      assert.equal(audits(home, start + 1300000)[0].status, 'stalled');
+    }
+    text += row(pass, 'review');
+  }
+  const end = start + 25200000;
+  writeFileSync(path, text);
+  assert.equal(audits(home, end)[0].status, 'running');
+  const finish =
+    JSON.stringify({
+      session,
+      id,
+      pass: 29,
+      event: 'finished',
+      passes: 29,
+      at: new Date(end).toISOString(),
+      elapsedMs: 25200000,
+    }) + '\n';
+  appendFileSync(path, finish);
+  const a = audits(home, end)[0];
+  assert.equal(a.status, 'complete');
+  assert.equal(a.tested, 8700);
+  assert.equal(a.candidateMisses, 29);
+  writeFileSync(path, text.replace(row(2, 'review'), '') + finish);
+  assert.equal(audits(home, end)[0].status, 'interrupted');
+});
