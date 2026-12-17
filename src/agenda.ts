@@ -204,7 +204,10 @@ function workload(tasks: Task[], now: number): Load {
     interruptions: shifts.filter((s) => s.events.some((e) => e.step === 'resume')).length,
   };
 }
-type Result = { detail: string; batch?: Awaited<ReturnType<Connections['poll']>> };
+function planBasis(counts: Load, now: number) {
+  return JSON.stringify([morning(now, 0), counts]);
+}
+type Result = { detail: string; basis?: string; batch?: Awaited<ReturnType<Connections['poll']>> };
 export class Agenda {
   private db: DatabaseSync;
   private readonly dir: string;
@@ -274,6 +277,14 @@ export class Agenda {
   }
   view(paired = false): AgendaView {
     const { tasks, history, jobs, alertChat, verifiedChat } = this.state();
+    const advice = jobs.plan;
+    if (advice.result) {
+      const at = this.clock();
+      if (advice.error || advice.planBasis !== planBasis(workload(tasks, at), at)) {
+        delete advice.result;
+        advice.error ??= 'The day or workload changed. Plan again for a current recommendation.';
+      }
+    }
     // The durable intent survives a crash. Only the dispatching worker can report live progress.
     for (const feed of feeds) {
       const job = jobs[feed];
@@ -423,8 +434,10 @@ export class Agenda {
       return { detail: scope.config.source + ' · ' + failed + ' of ' + rows.length + ' cases failed' };
     }
     if (kind === 'brief' || kind === 'plan') {
-      const counts = workload(s.tasks, this.clock());
-      if (kind === 'plan') return { detail: await this.planner(counts, signal) };
+      const at = this.clock();
+      const counts = workload(s.tasks, at);
+      if (kind === 'plan')
+        return { basis: planBasis(counts, at), detail: await this.planner(counts, signal) };
       const { open, due, priority, reviews } = counts;
       const detail = [
         open + (open === 1 ? ' open task' : ' open tasks'),
@@ -471,7 +484,7 @@ export class Agenda {
           kind === 'check'
             ? 'Check the authorized files and sandbox. Re-enable after changes.'
             : kind === 'plan'
-              ? 'Plan unavailable. Check the model connection.'
+              ? 'Plan unavailable. Check the model connection or try again for a valid recommendation.'
               : 'Sync failed. Check account access, permissions and rate limits.';
         j.error = reason;
         if (kind === 'check' || j.failures >= 4) j.enabled = false;
@@ -485,6 +498,7 @@ export class Agenda {
       const { detail, reply } = result.batch
         ? this.saveBatch(s, kind as Feed, result.batch, at, id)
         : { detail: result.detail, reply: undefined };
+      if (kind === 'plan') j.planBasis = result.basis;
       j.result = detail;
       j.finished = at;
       j.failures = 0;

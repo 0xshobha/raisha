@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Task } from './agenda-types.ts';
+import { focus } from './focus.ts';
 import type { Reply } from './dm.ts';
 import { routineTime } from './time.ts';
 
@@ -8,7 +9,7 @@ type Change = (task: Task, op: 'complete' | 'star' | 'snooze' | 'tomorrow') => v
 type Item = { text: string; sent?: number };
 type Draft = { title: string; due?: number };
 const help =
-  'Send !brief for counts, !voice for audio or !tasks for open references. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build”.';
+  'Send !plan for focus blocks, !voice plan to hear them, !brief for counts, !voice for audio or !tasks for open references. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build”.';
 const missing = 'No matching open task. Check !tasks for current references.';
 const duration = /^remind me in ([1-9]\d{0,4}) (minute|hour|day)s? to (.+)$/i;
 const action = /^!(done|star|unstar|snooze|tomorrow) ([a-f0-9]{8})$/i;
@@ -34,6 +35,7 @@ export class ChatBatch {
   private voice = false;
   private requested = false;
   private list = false;
+  private planning = false;
   private showHelp = false;
   constructor(
     private readonly tasks: Task[],
@@ -56,14 +58,17 @@ export class ChatBatch {
     const text = item.text,
       cmd = text.toLowerCase();
     const sent = item.sent ?? 0;
-    const control = /^!(voice|brief|tasks|help|done|star|unstar|snooze|tomorrow)(?:\s|$)/i.test(text);
+    const control = /^!(plan|voice|brief|tasks|help|done|star|unstar|snooze|tomorrow)(?:\s|$)/i.test(text);
     const cutoff = control && this.telegram ? Math.floor(this.since / 1000) * 1000 : this.since;
     if (sent < cutoff) return control ? undefined : { title: text };
     this.requested = true;
     if (control) {
       const match = action.exec(cmd);
       if (match) this.notes.push(this.update(match[1] as Action, match[2], change));
-      else if (cmd === '!voice') this.voice = true;
+      else if (cmd === '!plan' || cmd === '!voice plan') {
+        this.planning = true;
+        if (cmd === '!voice plan') this.voice = true;
+      } else if (cmd === '!voice') this.voice = true;
       else if (cmd === '!tasks') this.list = true;
       else if (cmd !== '!brief') this.showHelp = true;
       return;
@@ -89,7 +94,7 @@ export class ChatBatch {
     const due = open.filter((t) => t.due !== null && t.due <= at).length;
     const stars = open.filter((t) => t.starred).length;
     const saved = count ? 'Saved ' + count + (count === 1 ? ' task. ' : ' tasks. ') : '';
-    const speech =
+    let speech =
       saved +
       'Since tracking began in this chat, ' +
       open.length +
@@ -100,6 +105,14 @@ export class ChatBatch {
       ' starred.';
     const notes = this.notes.slice(0, 4);
     if (this.notes.length > 4) notes.push('More updates in Today.');
+    if (this.planning) {
+      const blocks = focus(open, at);
+      if (!blocks.length) speech += ' Nothing to work on right now.';
+      for (const [i, { task, reason, minutes }] of blocks.entries()) {
+        speech += ' ' + ['First', 'Next', 'Then'][i] + ', ' + minutes + ' minutes. ' + reason + '.';
+        notes.push(minutes + ' min · ' + line(task));
+      }
+    }
     if (this.list) {
       notes.push(...open.slice(0, 5).map(line));
       if (open.length > 5) notes.push('Showing the latest five. See Today for the rest.');

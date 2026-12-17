@@ -29,6 +29,7 @@ export type Routine = {
   schedule?: { time: string; weekdays: boolean };
   finished?: number;
   result?: string;
+  planBasis?: string;
   error?: string;
   retryAt?: number;
   check?: { at: number; error?: string };

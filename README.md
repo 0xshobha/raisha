@@ -37,7 +37,7 @@ In [Today](http://127.0.0.1:4173/#today), add a task with a due date or paste up
 
 **Listen to my day** reads a local English summary including up to three task titles. Due work comes first, then starred items, today's remaining deadlines and the oldest unscheduled work. **Save calendar** downloads the next occurrence of each dated open task as a 25-minute event with a five-minute alarm. The file contains task titles. It is a snapshot and won't update after import.
 
-The planning agent has no tools. **Plan my day** sends workload counts to Gemini through Omega. **Break down a goal** sends the goal you type and returns three to six proposed steps. Change or remove them before saving. Neither action passes the planner your inbox or task list. Model use can incur charges.
+The planning agent has no tools. **Plan my day** sends workload counts to Gemini through Omega. Raisha checks the proposed first step and time limit against your workload. The recommendation expires when the counts change or a new day starts in India. **Break down a goal** sends the goal you type and returns three to six proposed steps. Change or remove them before saving. Neither action passes the planner your inbox or task list. Model use can incur charges.
 
 ## Keep the worker running
 
@@ -71,7 +71,7 @@ Use **Test connection** to check access without importing tasks. Gmail checks th
 
 These are limited recent views and can miss older messages. Only your own direct chat text becomes tasks. Text is limited to 280 characters. A saved credential alone does not verify access. Imports run in the background. Pause to stop the current read and its schedule. A network outage or rate limit triggers a delayed retry for scheduled imports. A provider's retry window also applies to manual imports, up to 24 hours. Access and configuration errors pause the source immediately. Four other consecutive failures also pause it. Disconnect removes its local credential and stops polling. Revoke provider access separately. Imported tasks remain.
 
-After a successful import, choose **Enable DM replies and voice** for each bot you want to hear from. Slack also needs `chat:write` and `files:write`. Send a task for a confirmation, `!brief` for a summary, `!voice` for an Ogg Opus briefing or `!help` for usage. Telegram shows a voice note. Discord and Slack receive audio files. Replies use fixed commands. Other messages become tasks.
+After a successful import, choose **Enable DM replies and voice** for each bot you want to hear from. Slack also needs `chat:write` and `files:write`. Send a task for a confirmation, `!brief` for a summary, `!voice` for an Ogg Opus briefing or `!help` for usage. Telegram shows a voice note. Discord and Slack receive audio files. Send `!plan` for up to three focus blocks from this chat or `!voice plan` to hear the times and reasons. These commands run locally and keep task titles out of the reply. Replies use fixed commands. Other messages become tasks.
 
 Try **Remind me in 30 minutes to check the build**. Raisha measures the delay from the message timestamp, even if the worker catches up later. Use whole minutes, hours or days up to 30 days. The reminder appears locally. The bot returns a short reference and the due time in India. If the format is unsupported, check the saved task in Today.
 

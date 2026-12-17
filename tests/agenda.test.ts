@@ -836,3 +836,39 @@ test('Slack discovery is paired, ephemeral and reveals no credentials', async (t
   assert.equal(JSON.parse(state.body).connected.slack, false);
   assert.doesNotMatch(state.body, /xoxb-|U43|D77/);
 });
+
+test('advice expires across concurrent edits, deadlines, failed refreshes and the IST day boundary', async (t) => {
+  let clock = Date.parse('2026-12-17T23:58:00+05:30');
+  const pending = Promise.withResolvers<string>();
+  let fail = false;
+  const a = new Agenda(
+    join(home, 'fresh'),
+    new Connections(),
+    async () => {
+      if (fail) throw Error('private');
+      return pending.promise;
+    },
+    () => clock,
+  );
+  t.after(() => a.close());
+  const plan = () => a.apply(job('plan'));
+  const advice = () => a.view().jobs.plan;
+  const running = plan();
+  await a.apply({ action: 'add', title: 'Private task', due: clock + 60000 });
+  pending.resolve('Focus');
+  await running;
+  assert.equal(advice().result, undefined);
+  await plan();
+  assert.equal(advice().result, 'Focus');
+  clock += 60000;
+  assert.equal(advice().result, undefined);
+  await plan();
+  assert.equal(advice().result, 'Focus');
+  clock += 60000;
+  assert.equal(advice().result, undefined);
+  await plan();
+  fail = true;
+  await plan();
+  assert.equal(advice().result, undefined);
+  assert.match(advice().error!, /unavailable/);
+});

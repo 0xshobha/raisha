@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import type { Task } from '../src/agenda-types.ts';
 import { focus, spoken } from '../src/focus.ts';
 import { calendar } from '../src/calendar.ts';
-import { parseDraft, goalInput } from '../src/priority.ts';
+import { ChatBatch } from '../src/dm-tasks.ts';
+import { parseDraft, goalInput, parsePlan } from '../src/priority.ts';
 import { Agenda } from '../src/agenda.ts';
 const now = Date.parse('2026-12-17T23:50:00+05:30');
 const task = (title: string, extra: Partial<Task> = {}): Task => ({
@@ -105,4 +106,52 @@ test('goal drafts require a short goal and a bounded editable list of distinct t
   ]) {
     assert.throws(() => parseDraft(JSON.stringify(invalid)));
   }
+});
+
+test('model focus blocks require an eligible action and a bounded time, never raw prose', () => {
+  const load = { open: 2, due: 1, priority: 1, reviews: 1, interruptions: 0 };
+  const block = (first: string, minutes: number) => JSON.stringify({ first, minutes });
+  assert.match(parsePlan(block('due', 15), load), /15 minutes.*earliest/);
+  for (const text of [
+    block('review', 10),
+    block('due', 0),
+    block('due', 31),
+    block('due', 8),
+    block('delete', 5),
+    'plain text',
+    '{"first":"due","minutes":5,"note":"private"}',
+  ])
+    assert.throws(() => parsePlan(text, load));
+  const idle = { ...load, open: 0, due: 0, priority: 0, reviews: 0 };
+  assert.match(parsePlan(block('clear', 0), idle), /free/);
+  assert.throws(() => parsePlan(block('task', 10), idle));
+  assert.throws(() => parsePlan(block('clear', 10), idle));
+  assert.match(parsePlan(block('review', 30), { ...load, due: 0 }), /pending change/);
+  assert.match(parsePlan(block('priority', 10), { ...load, due: 0 }), /starred/);
+});
+
+test('DM focus uses local ordering, private references and no titles in audio or text', () => {
+  const chat = new ChatBatch(
+    [
+      task('Secret later', { id: 'a', due: now + 86400000 }),
+      task('Secret star', { id: 'b', starred: true }),
+      task('Secret due', { id: 'c', due: now }),
+      task('Secret done', { completed: now }),
+    ],
+    now,
+    false,
+  );
+  const ask = (text: string, sent = now) => chat.accept({ text, sent }, () => assert.fail());
+  assert.equal(ask('!plan', now - 1), undefined);
+  assert.equal(chat.summary(now, 0), undefined);
+  assert.equal(ask('!voice plan'), undefined);
+  const reply = chat.summary(now, 0)!;
+  assert.equal(reply.voice, true);
+  assert.match(reply.speech, /10 minutes. Due now.*15 minutes. Starred/);
+  assert.doesNotMatch(JSON.stringify(reply), /Secret|Private note|20 min/);
+  assert.match(reply.text, /10 min · [a-f0-9]{8} · due/);
+  assert.doesNotMatch(reply.speech, /[a-f0-9]{8}/);
+  const empty = new ChatBatch([], now, false);
+  empty.accept({ text: '!plan', sent: now }, () => assert.fail());
+  assert.match(empty.summary(now, 0)!.text, /Nothing to work/);
 });
