@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -71,8 +71,34 @@ export function reviewHeadline(
 export default function Brief({ s, m, d, name, busy, update, go, audio }: Props) {
   const [tab, view] = useState<(typeof tabs)[number]>('overview');
   const [note, write] = useState('');
-  const [edit, rename] = useState(false);
-  const [title, titleChange] = useState(name);
+  const [edit, setEdit] = useState(false);
+  const [title, setTitle] = useState(name);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const renameButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const restoreFocus = useRef(false);
+  const startRename = () => {
+    setTitle(name);
+    setEdit(true);
+  };
+  const finishRename = () => {
+    restoreFocus.current = true;
+    setEdit(false);
+  };
+  const saveRename = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!busy && (await update?.('meta', { name: title }, 'Title updated'))) finishRename();
+  };
+
+  useEffect(() => {
+    if (edit) {
+      titleInputRef.current?.focus();
+      titleInputRef.current?.select();
+    } else if (restoreFocus.current) {
+      restoreFocus.current = false;
+      renameButtonRef.current?.focus();
+    }
+  }, [edit]);
   const [q, ask] = useState('');
   const [result, reply] = useState<ReturnType<typeof answer>>();
   const [transcript, read] = useState(false);
@@ -155,23 +181,27 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
       <div className="heading">
         <div className="titleLine">
           {edit && update ? (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (await update('meta', { name: title }, 'Title updated')) rename(false);
-              }}
-            >
+            <form onSubmit={saveRename}>
               <input
+                ref={titleInputRef}
                 value={title}
                 aria-label="Title"
                 required
-                autoFocus
                 maxLength={85}
                 minLength={2}
-                onChange={(e) => titleChange(e.target.value)}
+                onChange={(e) => setTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    finishRename();
+                  }
+                }}
               />
-              <button className="primary">Save</button>
-              <button type="button" onClick={() => rename(false)}>
+              <button type="submit" disabled={busy || title.trim().length < 2} className="primary">
+                Save
+              </button>
+              <button type="button" onClick={finishRename}>
                 Cancel
               </button>
             </form>
@@ -179,7 +209,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
             <h1>
               {name}
               {update && (
-                <button aria-label="Rename shift" onClick={() => rename(true)}>
+                <button type="button" ref={renameButtonRef} aria-label="Rename shift" onClick={startRename}>
                   <PenLine />
                 </button>
               )}
@@ -402,7 +432,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                     maxLength={180}
                     required
                   />
-                  <button aria-label="Ask">
+                  <button type="submit" aria-label="Ask">
                     <Send />
                   </button>
                 </form>
@@ -578,7 +608,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                   onChange={(e) => write(e.target.value)}
                 />
                 {note && (
-                  <button className="outlined" disabled={busy || !note.trim()}>
+                  <button type="submit" className="outlined" disabled={busy || !note.trim()}>
                     Save note
                   </button>
                 )}

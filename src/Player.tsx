@@ -71,7 +71,7 @@ export default function Player({ id, question, audio }: PlayerProps) {
         if (controller.signal.aborted) return;
 
         const rawData = decodedBuffer.getChannelData(0);
-        const numBars = 100;
+        const numBars = Math.min(rawData.length, 100);
         const blockSize = Math.floor(rawData.length / numBars);
         const peaks: number[] = [];
 
@@ -95,7 +95,7 @@ export default function Player({ id, question, audio }: PlayerProps) {
       }
     }
 
-    loadAudio();
+    void loadAudio();
 
     return () => {
       controller.abort();
@@ -187,7 +187,7 @@ export default function Player({ id, question, audio }: PlayerProps) {
   };
 
   const formatTime = (secs: number) => {
-    if (isNaN(secs)) return '0:00';
+    if (!Number.isFinite(secs) || secs < 0) return '0:00';
     const m = Math.floor(secs / 60);
     const s = Math.floor(secs % 60);
     return `${m}:${s < 10 ? '0' : ''}${s}`;

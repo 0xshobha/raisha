@@ -294,7 +294,9 @@ kbd {
   padding: 2px 4px;
   border-radius: 5px;
   white-space: nowrap;
-  font: 11px 'Inter Variable';
+  font:
+    11px 'Inter Variable',
+    sans-serif;
 }
 .new kbd {
   color: white;

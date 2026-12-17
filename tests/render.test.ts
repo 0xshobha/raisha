@@ -49,6 +49,7 @@ test('a saved review shows the measurements and recovery without owner controls 
   const other = renderToStaticMarkup(createElement(Brief, { s, audio: 'audio', name: 'Saved review' }));
   assert.doesNotMatch(other, /instead of 1,800/);
   assert.match(content, /Recovered from checkpoint/);
+  assert.match(content, /type="submit" aria-label="Ask"/);
   assert.match(content, /1 of 2 cases failed/);
   assert.match(content, /Awaiting SonarQube analysis/);
   assert.doesNotMatch(
@@ -103,6 +104,8 @@ test('a follow-up cannot use a changed target and never inherits repair permissi
     createElement(Composer, { data, parent, busy: false, start: () => assert.fail('unexpected submit') }),
   );
   assert.match(html, /source changed/);
+  assert.match(html, /id="modes-label">Permission/);
+  assert.match(html, /role="group" aria-labelledby="modes-label"/);
   assert.match(html, /aria-pressed="true"[^>]*>Local checks/);
   assert.match(html, /aria-pressed="false"[^>]*>Propose a fix/);
   assert.match(html, /disabled="">Start shift/);
