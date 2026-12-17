@@ -38,17 +38,27 @@ async function main() {
     else if (report.candidateMisses) process.exitCode = 1;
     return;
   }
-  if (command === 'backup' || command === 'restore') {
-    if (!arg || !arg.endsWith('.raisha') || words.length !== (command === 'backup' ? 1 : 2))
+  if (command === 'backup' || command === 'restore' || command === 'verify-backup') {
+    if (!arg || !arg.endsWith('.raisha') || words.length !== (command === 'restore' ? 2 : 1))
       throw Error('Invalid arguments');
-    const { backup, restore } = await import('./backup.ts');
+    const { backup, restore, verifyBackup } = await import('./backup.ts');
+    if (command === 'verify-backup') {
+      const count = verifyBackup(arg, words[0]);
+      console.log(
+        'Agenda verified in memory.',
+        count,
+        count === 1 ? 'task.' : 'tasks.',
+        'No recovery folder created.',
+      );
+      return;
+    }
     const count = command === 'backup' ? backup(arg, words[0]) : restore(arg, words[0], words[1]);
     console.log(
       command === 'backup'
-        ? 'Encrypted agenda saved. Store the recovery key separately.'
+        ? 'Encrypted agenda saved and verified. Store the recovery key separately.'
         : 'Agenda restored to a new home. Pair the browser before use. All routines are paused.',
       count,
-      'tasks.',
+      count === 1 ? 'task.' : 'tasks.',
     );
     return;
   }
@@ -104,7 +114,7 @@ main().catch((error) => {
     console.error(
       'Could not reproduce audit evidence. Check the complete lines, original Git revision, trusted sample proposal and sandbox.',
     );
-  else if (command === 'backup' || command === 'restore')
+  else if (command === 'backup' || command === 'restore' || command === 'verify-backup')
     console.error(
       'Agenda operation failed. Check private paths, key, archive integrity and unused destination. See README.',
     );

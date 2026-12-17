@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -5,6 +6,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -15,7 +17,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Agenda } from '../src/agenda.ts';
 import { Connections } from '../src/connections.ts';
-import { backup, restore } from '../src/backup.ts';
+import { backup, restore, verifyBackup } from '../src/backup.ts';
 
 function setup(t: test.TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'raisha-recovery-'));
@@ -115,4 +117,51 @@ test('wrong keys, corruption, symlinks and unsafe permissions fail before creati
   assert.equal(existsSync(home), false);
   assert.throws(() => backup(path('blank.raisha'), key, path('missing')));
   assert.equal(existsSync(path('missing')), false);
+});
+
+test('a copied backup can be checked offline without creating a recovery home or changing files', async (t) => {
+  const { app, file, key, path } = setup(t);
+  await app.apply({ action: 'add', title: 'private appointment', note: 'private note' });
+  backup(file, key, path('original'));
+  await app.apply({ action: 'add', title: 'added later' });
+  const copy = path('copy.raisha');
+  const bytes = readFileSync(file);
+  writeFileSync(copy, bytes, { mode: 0o600 });
+  const before = readdirSync(path('.'));
+  assert.equal(verifyBackup(copy, key), 1);
+  assert.deepEqual(readFileSync(copy), bytes);
+  assert.deepEqual(readdirSync(path('.')), before);
+  assert.equal(app.view().tasks.length, 2);
+  assert.throws(() => verifyBackup(copy, path('missing.key')));
+  assert.ok(!existsSync(path('missing.key')));
+  writeFileSync(copy, bytes.subarray(0, -1));
+  assert.throws(() => verifyBackup(copy, key));
+});
+
+test('backup verification CLI reports only counts and fails closed on damaged input', async (t) => {
+  const { app, path, file, key } = setup(t);
+  await app.apply({ action: 'add', title: 'sensitive test title' });
+  backup(file, key, path('original'));
+  const verify = () =>
+    spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'verify-backup', file, key], {
+      env: { PATH: process.env.PATH, HOME: path('.'), RAISHA_HOME: path('unused') },
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+  const good = verify();
+  assert.equal(good.status, 0);
+  assert.match(good.stdout, /verified in memory.*1 task/);
+  const damaged = readFileSync(file);
+  damaged[damaged.length - 1] ^= 1;
+  writeFileSync(file, damaged);
+  const bad = verify();
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /Agenda operation failed/);
+  assert.equal(bad.stdout, '');
+  assert.ok(!existsSync(path('unused')));
+  for (const r of [good, bad]) {
+    const out = r.stdout + r.stderr;
+    assert.doesNotMatch(out, /sensitive test title/);
+    assert.ok(!out.includes(file) && !out.includes(key));
+  }
 });

@@ -1,11 +1,20 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  openSync,
+  fsyncSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { Agenda, dailySchedule, initialAgenda } from './agenda.ts';
+import { initializeAgenda, dailySchedule, initialAgenda } from './agenda.ts';
 import { feeds } from './agenda-types.ts';
-import { Connections } from './connections.ts';
 import { cadence } from './pace.ts';
 import { nextDaily } from './time.ts';
 
@@ -56,10 +65,20 @@ function outside(path: string) {
   privatePath(parent, true);
 }
 
+function savePrivate(path: string, bytes: Buffer) {
+  writeFileSync(path, bytes, { mode: 0o600, flag: 'wx', flush: true });
+  const directory = openSync(dirname(path), 'r');
+  try {
+    fsyncSync(directory);
+  } finally {
+    closeSync(directory);
+  }
+}
+
 function recoveryKey(path: string, create: boolean) {
   if (create && !existsSync(path)) {
     const key = randomBytes(32);
-    writeFileSync(path, Buffer.concat([keyHeader, key]), { mode: 0o600, flag: 'wx', flush: true });
+    savePrivate(path, Buffer.concat([keyHeader, key]));
     return key;
   }
   if (privatePath(path) !== keyHeader.length + 32) throw Error('Invalid key');
@@ -106,11 +125,13 @@ export function backup(path: string, keyFile: string, home = process.env.RAISHA_
     cipher.final(),
     cipher.getAuthTag(),
   ]);
-  writeFileSync(path, encrypted, { mode: 0o600, flag: 'wx', flush: true });
-  return data.tasks.length;
+  savePrivate(path, encrypted);
+  return verifyBackup(path, keyFile);
 }
 
 function openArchive(path: string, keyFile: string): Snapshot {
+  outside(path);
+  outside(keyFile);
   const size = privatePath(path);
   const start = header.length + 12;
   if (size <= start + 16 || size > maxBytes + start + 16) throw Error('Invalid size');
@@ -127,11 +148,7 @@ function openArchive(path: string, keyFile: string): Snapshot {
   return snapshot.parse(JSON.parse(data.toString()));
 }
 
-export function restore(path: string, keyFile: string, home: string) {
-  outside(home);
-  outside(path);
-  outside(keyFile);
-  const data = openArchive(path, keyFile);
+function rebuild(db: DatabaseSync, data: Snapshot) {
   const now = Date.now(),
     state = initialAgenda(now);
   state.tasks = data.tasks;
@@ -141,18 +158,44 @@ export function restore(path: string, keyFile: string, home: string) {
     state.jobs[job].schedule = data.jobs[job].schedule;
     state.jobs[job].next = nextDaily(now, state.jobs[job].schedule);
   }
-  // Require a new home even if the requested directory looks empty.
-  mkdirSync(home, { mode: 0o700 });
-  new Agenda(home, new Connections('')).close();
-  const db = new DatabaseSync(join(home, 'personal', 'agenda.sqlite'));
+  // Create the schema and the protected agenda in the same transaction.
+  db.exec('BEGIN IMMEDIATE');
+  initializeAgenda(db, state);
+  const remember = db.prepare('INSERT INTO seen VALUES (?)');
+  for (const id of data.seen) remember.run(id);
+  const row = db
+    .prepare('SELECT state, (SELECT count(*) FROM seen) AS hashes FROM agenda WHERE id=1')
+    .get();
+  if (row?.state !== JSON.stringify(state) || row.hashes !== data.seen.length)
+    throw Error('Recovery mismatch');
+  db.exec('COMMIT');
+  return state.tasks.length;
+}
+
+export function verifyBackup(path: string, keyFile: string) {
+  const data = openArchive(path, keyFile);
+  const db = new DatabaseSync(':memory:');
   try {
-    db.exec('BEGIN IMMEDIATE');
-    const remember = db.prepare('INSERT INTO seen VALUES (?)');
-    for (const id of data.seen) remember.run(id);
-    db.prepare('UPDATE agenda SET state=? WHERE id=1').run(JSON.stringify(state));
-    db.exec('COMMIT');
+    db.exec('PRAGMA temp_store=MEMORY');
+    return rebuild(db, data);
   } finally {
     db.close();
   }
-  return state.tasks.length;
+}
+
+export function restore(path: string, keyFile: string, home: string) {
+  outside(home);
+  const data = openArchive(path, keyFile);
+  // Require a new home even if the requested directory looks empty.
+  mkdirSync(home, { mode: 0o700 });
+  const dir = join(home, 'personal');
+  mkdirSync(dir, { mode: 0o700 });
+  const file = join(dir, 'agenda.sqlite');
+  closeSync(openSync(file, 'wx', 0o600));
+  const db = new DatabaseSync(file);
+  try {
+    return rebuild(db, data);
+  } finally {
+    db.close();
+  }
 }

@@ -61,10 +61,11 @@ Run these commands from the checkout as the worker's Linux user. Use the same `R
 ```sh
 mkdir -m 700 -p "$HOME/raisha-archives" "$HOME/raisha-keys"
 pnpm shift backup "$HOME/raisha-archives/day1.raisha" "$HOME/raisha-keys/recovery.key"
+pnpm shift verify-backup "$HOME/raisha-archives/day1.raisha" "$HOME/raisha-keys/recovery.key"
 pnpm shift restore "$HOME/raisha-archives/day1.raisha" "$HOME/raisha-keys/recovery.key" "$HOME/raisha-archives/recovered"
 ```
 
-Backup reads one SQLite snapshot while the worker can stay online. It creates a random recovery key on first use and reuses that file on later runs. Choose a fresh archive name every time. Keep a secure copy of the key separate from the archives and keep both off the laptop for disk failure recovery. Anyone with both can read the agenda. A lost key cannot be recovered.
+Backup reads one SQLite snapshot while the worker can stay online. Before reporting success, it reopens the saved archive and key, then rebuilds the agenda in memory. Run `verify-backup` again after copying an archive to another disk. It checks that the key works and that SQLite can load the data without writing a recovery folder. It cannot tell whether newer tasks exist on the original device. It creates a random recovery key on first use and reuses that file on later runs. Choose a fresh archive name every time. Keep a secure copy of the key separate from the archives and keep both off the laptop for disk failure recovery. Anyone with both can read the agenda. A lost key cannot be recovered.
 
 The AES-256-GCM archive contains task titles, notes, dates, recurrence, completion and archive status, daily schedule preferences and hashes used to skip duplicate imports. It excludes credentials, connection cursors, chat bindings, queued pages, delivery history, AI results and release reviews. Finish any pending sync first. A restored home must be new. All routines, alerts and replies start off. To use it, stop the old personal worker, set `RAISHA_HOME` to the recovered directory and configure a private `RAISHA_VAULT` for pairing. Review tasks, check connections and import before resuming schedules. Older restored tasks have no DM controls. Messages outside provider history limits may be unavailable.
 

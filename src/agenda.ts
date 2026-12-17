@@ -310,6 +310,14 @@ function planBasis(s: State, now: number, counts = workload(s.tasks, now)) {
   return JSON.stringify([morning(now, 0), counts, s.agendaRevision ?? 0, incompleteImports(s, now, false)]);
 }
 type Result = { detail: string; basis?: string; batch?: Awaited<ReturnType<Connections['poll']>> };
+export function initializeAgenda(db: DatabaseSync, state: State) {
+  db.exec(
+    'PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS agenda(id INTEGER PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS dmTasks(task TEXT PRIMARY KEY, bound TEXT); CREATE TABLE IF NOT EXISTS alerts(task TEXT, due INTEGER, batch TEXT, at INTEGER, receipt TEXT, PRIMARY KEY(task,due)); CREATE INDEX IF NOT EXISTS alertBatch ON alerts(batch);',
+  );
+  db.exec('CREATE TABLE IF NOT EXISTS slackPages(id INTEGER PRIMARY KEY, items TEXT NOT NULL)');
+  db.prepare('INSERT OR IGNORE INTO agenda VALUES (1,?)').run(JSON.stringify(state));
+}
+
 export class Agenda {
   private db: DatabaseSync;
   private readonly dir: string;
@@ -333,13 +341,7 @@ export class Agenda {
     const file = join(dir, 'agenda.sqlite');
     closeSync(openSync(file, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600));
     this.db = new DatabaseSync(file);
-    this.db.exec(
-      'PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS agenda(id INTEGER PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS dmTasks(task TEXT PRIMARY KEY, bound TEXT); CREATE TABLE IF NOT EXISTS alerts(task TEXT, due INTEGER, batch TEXT, at INTEGER, receipt TEXT, PRIMARY KEY(task,due)); CREATE INDEX IF NOT EXISTS alertBatch ON alerts(batch);',
-    );
-    this.db.exec('CREATE TABLE IF NOT EXISTS slackPages(id INTEGER PRIMARY KEY, items TEXT NOT NULL)');
-    this.db
-      .prepare('INSERT OR IGNORE INTO agenda VALUES (1,?)')
-      .run(JSON.stringify(initialAgenda(this.clock())));
+    initializeAgenda(this.db, initialAgenda(this.clock()));
   }
   private state(): State {
     return JSON.parse(String(this.db.prepare('SELECT state FROM agenda WHERE id=1').get()!.state));
