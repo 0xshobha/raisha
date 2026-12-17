@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { canDecide, editMeta, overview, checked } from './workspace.ts';
 import { restrict } from './permission.ts';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
@@ -5,19 +6,25 @@ import { create } from './assignment.ts';
 import { type Shift, list, load, lock, record } from './store.ts';
 import { work, resetFailure } from './engine.ts';
 import { voice } from './voice.ts';
+import { promises as fs } from 'node:fs';
 
+const questionBody = z.object({ question: z.string().trim().min(1).max(180) }).strict();
 const PORT = Number(process.env.PORT || 4173);
 const activeWorkers = new Map<string, AbortController>();
+
+const SECURITY_HEADERS = {
+  'Cache-Control': 'private, no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy':
+    "default-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+};
 
 function sendJson(res: ServerResponse, status: number, data: unknown) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
     'Content-Type': 'application/json',
-    'Cache-Control': 'private, no-store',
-    'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy':
-      "default-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-    'X-Frame-Options': 'DENY',
+    ...SECURITY_HEADERS,
   });
   res.end(body);
 }
@@ -34,282 +41,218 @@ function launch(id: string) {
     .finally(() => activeWorkers.delete(id));
 }
 
-export const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
+  req.setEncoding('utf8');
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (Buffer.byteLength(body) > limit) throw new RequestError(413, 'Payload too large');
+  }
   try {
-    const host = req.headers.host;
-    if (host !== `127.0.0.1:${PORT}` && host !== `localhost:${PORT}`) {
-      res.writeHead(403, { 'Content-Type': 'text/plain' });
-      res.end('Forbidden Host');
-      return;
+    return body.trim() ? JSON.parse(body) : {};
+  } catch {
+    throw new RequestError(400, 'Invalid JSON');
+  }
+}
+function findShift(id: string) {
+  try {
+    return load(id);
+  } catch {
+    throw new RequestError(404, 'Unknown shift');
+  }
+}
+async function handleShiftsPost(req: IncomingMessage, res: ServerResponse) {
+  const jsonBody = await readBody(req);
+  if (activeWorkers.size >= 1) {
+    return sendError(res, 429, 'Too Many Active Shifts');
+  }
+
+  let shift: Shift;
+  try {
+    shift = create(jsonBody);
+  } catch {
+    return sendError(
+      res,
+      400,
+      'Check the request, issue link and authorized files. A changed target needs a fresh assignment.',
+    );
+  }
+
+  launch(shift.id);
+  return sendJson(res, 202, shift);
+}
+
+function byteRange(header: string, length: number) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header);
+  if (!match || (!match[1] && !match[2])) return;
+  const start = match[1] ? Number(match[1]) : Math.max(0, length - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(length - 1, Number(match[2])) : length - 1;
+  if (!Number.isSafeInteger(start) || start > end) return;
+  return { start, end };
+}
+
+async function handleVoice(req: IncomingMessage, res: ServerResponse, id: string) {
+  const s = findShift(id);
+  let question: string | undefined;
+  if (req.method === 'POST') {
+    const body = await readBody(req, 1024);
+    const parsed = questionBody.safeParse(body);
+    if (!parsed.success) return sendError(res, 400, 'Invalid question');
+    question = parsed.data.question;
+  }
+  let audioBuf: Buffer;
+  try {
+    audioBuf = await voice(s, question);
+  } catch {
+    return sendError(res, 503, 'Voice generation unavailable');
+  }
+  const range = req.method === 'GET' ? req.headers.range : undefined;
+  const length = audioBuf.length;
+  const part = range ? byteRange(range, length) : { start: 0, end: length - 1 };
+  if (!part) {
+    res.writeHead(416, { ...SECURITY_HEADERS, 'Content-Range': 'bytes */' + length });
+    res.end();
+    return;
+  }
+  const { start, end } = part;
+  if (range) res.setHeader('Content-Range', `bytes ${start}-${end}/${length}`);
+  res.writeHead(range ? 206 : 200, {
+    ...SECURITY_HEADERS,
+    'Accept-Ranges': 'bytes',
+    'Content-Length': end - start + 1,
+    'Content-Type': 'audio/ogg',
+  });
+  res.end(audioBuf.subarray(start, end + 1));
+}
+
+async function handleAction(req: IncomingMessage, res: ServerResponse, id: string, action: string) {
+  const body = await readBody(req);
+  const s = findShift(id);
+  if (action === 'meta') {
+    try {
+      return sendJson(res, 200, editMeta(id, body));
+    } catch {
+      return sendError(res, 400, 'Check the note, title or shift state.');
     }
-
-    const url = new URL(req.url || '/', `http://${host}`);
-    const pathname = url.pathname;
-    const method = req.method || 'GET';
-
-    if (method === 'POST') {
-      if (req.headers.origin !== `http://${host}`) {
-        res.writeHead(403, { 'Content-Type': 'text/plain' });
-        res.end('Forbidden Same-Origin');
-        return;
-      }
-
-      const contentType = req.headers['content-type'] || '';
-      if (contentType.split(';')[0].trim() !== 'application/json') {
-        res.writeHead(415, { 'Content-Type': 'text/plain' });
-        res.end('Unsupported Media Type');
-        return;
-      }
+  }
+  if (action === 'restrict') {
+    if (!activeWorkers.has(id)) return sendError(res, 409, 'Worker inactive');
+    try {
+      restrict(id);
+    } catch {
+      return sendError(res, 409, 'Repair already started or withdrawn');
     }
+    return sendJson(res, 202, { status: 'requested' });
+  }
+  if (action === 'cancel') {
+    const controller = activeWorkers.get(id);
+    if (!controller) return sendError(res, 409, 'No active worker');
+    controller.abort();
+    return sendJson(res, 202, s);
+  }
+  if (action === 'resume') {
+    if (!['queued', 'running', 'failed'].includes(s.state) || activeWorkers.size) {
+      return sendError(res, 409, 'Worker unavailable');
+    }
+    if (s.state === 'failed') resetFailure(id);
+    launch(id);
+    return sendJson(res, 202, s);
+  }
+  if (action === 'keep' || action === 'discard') {
+    return decide(id, action, res);
+  }
+  return sendError(res, 400, 'Unknown action');
+}
 
+function decide(id: string, action: 'keep' | 'discard', res: ServerResponse) {
+  const release = lock(id);
+  try {
+    const s = findShift(id);
+    if (!canDecide(s)) {
+      return sendError(res, 409, 'Review cannot be updated. Check the source and evidence.');
+    }
+    s.owner = action;
+    record(s, 'owner', action === 'keep' ? 'Kept for review' : 'Set aside');
+    return sendJson(res, 200, s);
+  } finally {
+    release();
+  }
+}
+
+const types: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  js: 'application/javascript; charset=utf-8',
+  woff2: 'font/woff2',
+};
+async function handleStatic(res: ServerResponse, pathname: string) {
+  const asset = /^\/assets\/[\w-]+\.(css|js|woff2)$/.exec(pathname);
+  if (!asset && pathname !== '/' && pathname !== '/index.html') return sendError(res, 404, 'Not found');
+  try {
+    const data = await fs.readFile(asset ? 'dist' + pathname : 'dist/index.html');
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': types[asset?.[1] ?? 'html'],
+      'Cache-Control': asset ? 'public, max-age=31536000, immutable' : 'private, no-store',
+    });
+    res.end(data);
+  } catch {
+    sendError(res, 404, 'Not found');
+  }
+}
+
+function validateRequest(req: IncomingMessage) {
+  const host = req.headers.host;
+  if (host !== '127.0.0.1:' + PORT && host !== 'localhost:' + PORT)
+    throw new RequestError(403, 'Forbidden host');
+  if (req.method === 'POST') {
+    if (req.headers.origin !== 'http://' + host) throw new RequestError(403, 'Forbidden origin');
+    if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json')
+      throw new RequestError(415, 'Unsupported media type');
+  }
+  return new URL(req.url || '/', 'http://' + host).pathname;
+}
+export const server = createServer(async (req, res) => {
+  try {
+    const pathname = validateRequest(req),
+      method = req.method;
     if (method === 'GET' && pathname === '/api/shifts') {
       return sendJson(res, 200, overview(list(), [...activeWorkers.keys()]));
     }
 
     if (method === 'POST' && pathname === '/api/shifts') {
-      req.setEncoding('utf8');
-      let bodyStr = '';
-      let bodyBytes = 0;
-      for await (const chunk of req) {
-        bodyBytes += Buffer.byteLength(chunk);
-        if (bodyBytes > 4096) {
-          sendError(res, 413, 'Payload Too Large');
-          return;
-        }
-        bodyStr += chunk.toString();
-      }
-
-      let jsonBody: unknown = {};
-      if (bodyStr.trim()) {
-        try {
-          jsonBody = JSON.parse(bodyStr);
-        } catch {
-          sendError(res, 400, 'Bad Request');
-          return;
-        }
-      }
-
-      if (activeWorkers.size >= 1) {
-        sendError(res, 429, 'Too Many Active Shifts');
-        return;
-      }
-
-      let shift: Shift;
-      try {
-        shift = create(jsonBody);
-      } catch {
-        sendError(
-          res,
-          400,
-          'Check the request, issue link and authorized files. A changed target needs a fresh assignment.',
-        );
-        return;
-      }
-
-      launch(shift.id);
-
-      sendJson(res, 202, shift);
-      return;
+      return await handleShiftsPost(req, res);
     }
 
     const shiftGetMatch = pathname.match(/^\/api\/shifts\/([0-9a-f]{16})$/);
     if (method === 'GET' && shiftGetMatch) {
-      const id = shiftGetMatch[1];
-      try {
-        const s = load(id);
-        sendJson(res, 200, checked(s));
-      } catch {
-        sendError(res, 404, 'Not Found');
-      }
-      return;
+      return sendJson(res, 200, checked(findShift(shiftGetMatch[1])));
     }
 
     const voiceMatch = pathname.match(/^\/api\/shifts\/([0-9a-f]{16})\/voice$/);
     if ((method === 'GET' || method === 'POST') && voiceMatch) {
-      const id = voiceMatch[1];
-      let s: Shift;
-      try {
-        s = load(id);
-      } catch {
-        sendError(res, 404, 'Not Found');
-        return;
-      }
-
-      try {
-        let question: string | undefined;
-        if (method === 'POST') {
-          let body = '';
-          req.setEncoding('utf8');
-          for await (const part of req) {
-            body += part;
-            if (Buffer.byteLength(body) > 1024) return sendError(res, 413, 'Question too long');
-          }
-          try {
-            question = JSON.parse(body).question;
-          } catch {
-            return sendError(res, 400, 'Invalid question');
-          }
-          if (typeof question !== 'string' || !question.trim() || question.length > 180)
-            return sendError(res, 400, 'Invalid question');
-        }
-        const audioBuf = await voice(s, question);
-        const range = req.headers.range;
-        const match = range && /^bytes=(\d+)-(\d*)$/.exec(range);
-        const start = match ? Number(match[1]) : 0;
-        const end = Math.min(
-          match && match[2] ? Number(match[2]) : audioBuf.length - 1,
-          audioBuf.length - 1,
-        );
-        if (start > end) {
-          res.writeHead(416, { 'Content-Range': 'bytes */' + audioBuf.length });
-          return res.end();
-        }
-        if (match) res.setHeader('Content-Range', `bytes ${start}-${end}/${audioBuf.length}`);
-        res.writeHead(match ? 206 : 200, {
-          'Accept-Ranges': 'bytes',
-          'Content-Length': end - start + 1,
-          'Content-Type': 'audio/ogg',
-          'Cache-Control': 'private, no-store',
-          'X-Content-Type-Options': 'nosniff',
-          'Content-Security-Policy':
-            "default-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-          'X-Frame-Options': 'DENY',
-        });
-        res.end(audioBuf.subarray(start, end + 1));
-      } catch {
-        res.writeHead(503, { 'Content-Type': 'text/plain' });
-        res.end('Voice Generation Unavailable');
-      }
-      return;
+      return await handleVoice(req, res, voiceMatch[1]);
     }
 
     const actionMatch = pathname.match(
       /^\/api\/shifts\/([0-9a-f]{16})\/(keep|discard|cancel|resume|restrict|meta)$/,
     );
     if (method === 'POST' && actionMatch) {
-      const id = actionMatch[1];
-      const action = actionMatch[2];
-      req.setEncoding('utf8');
-
-      let bodyStr = '';
-      let bodyBytes = 0;
-      for await (const chunk of req) {
-        bodyBytes += Buffer.byteLength(chunk);
-        if (bodyBytes > 4096) {
-          sendError(res, 413, 'Payload Too Large');
-          return;
-        }
-        bodyStr += chunk.toString();
-      }
-
-      if (bodyStr.trim()) {
-        try {
-          JSON.parse(bodyStr);
-        } catch {
-          sendError(res, 400, 'Bad Request');
-          return;
-        }
-      }
-
-      let s: Shift;
-      try {
-        s = load(id);
-      } catch {
-        return sendError(res, 404, 'Unknown shift');
-      }
-      if (action === 'meta') {
-        try {
-          return sendJson(res, 200, editMeta(id, JSON.parse(bodyStr)));
-        } catch {
-          return sendError(res, 400, 'Check the note, title or shift state.');
-        }
-      }
-      if (action === 'restrict') {
-        if (!activeWorkers.has(id)) return sendError(res, 409, 'Worker inactive');
-        try {
-          restrict(id);
-        } catch {
-          return sendError(res, 409, 'Repair already started or withdrawn');
-        }
-        return sendJson(res, 202, { status: 'requested' });
-      }
-      if (action === 'cancel') {
-        const controller = activeWorkers.get(id);
-        if (!controller) return sendError(res, 409, 'No active worker');
-        controller.abort();
-        return sendJson(res, 202, s);
-      }
-      if (action === 'resume') {
-        if (!['queued', 'running', 'failed'].includes(s.state) || activeWorkers.size)
-          return sendError(res, 409, 'Worker unavailable');
-        if (s.state === 'failed') resetFailure(id);
-        launch(id);
-        return sendJson(res, 202, s);
-      }
-      if (action === 'keep' || action === 'discard') {
-        if (!['held', 'review'].includes(s.state) || !s.patch || s.owner)
-          return sendError(res, 409, 'No pending decision');
-        const release = lock(id);
-        try {
-          s = load(id);
-          if (!canDecide(s))
-            return sendError(res, 409, 'Review cannot be updated. Check the source and evidence.');
-          s.owner = action;
-          record(s, 'owner', action === 'keep' ? 'Kept for review' : 'Set aside');
-          return sendJson(res, 200, s);
-        } finally {
-          release();
-        }
-      }
-      return sendError(res, 400, 'Unknown action');
+      return await handleAction(req, res, actionMatch[1], actionMatch[2]);
     }
 
-    // Static file serving for dist/index.html and dist/assets/
-    if (method === 'GET') {
-      let filePath = '';
-      if (pathname === '/' || pathname === '/index.html') {
-        filePath = 'dist/index.html';
-      } else if (/^\/assets\/[\w-]+\.(css|js|woff2)$/.test(pathname)) {
-        filePath = `dist${pathname}`;
-      }
-
-      if (filePath) {
-        try {
-          const fs = await import('node:fs/promises');
-          const fileStat = await fs.stat(filePath);
-          if (fileStat.isFile()) {
-            const data = await fs.readFile(filePath);
-            let mime = 'application/octet-stream';
-            if (filePath.endsWith('.woff2')) mime = 'font/woff2';
-            else if (filePath.endsWith('.html')) mime = 'text/html; charset=utf-8';
-            else if (filePath.endsWith('.js')) mime = 'application/javascript; charset=utf-8';
-            else if (filePath.endsWith('.css')) mime = 'text/css; charset=utf-8';
-            else if (filePath.endsWith('.svg')) mime = 'image/svg+xml';
-
-            res.writeHead(200, {
-              'Content-Type': mime,
-              'Cache-Control': filePath.includes('/assets/')
-                ? 'public, max-age=31536000, immutable'
-                : 'private, no-store',
-              'X-Content-Type-Options': 'nosniff',
-              'Content-Security-Policy':
-                "default-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-              'X-Frame-Options': 'DENY',
-            });
-            res.end(data);
-            return;
-          }
-        } catch {
-          // fall through to 404
-        }
-      }
-
-      sendError(res, 404, 'Not Found');
-      return;
-    }
-
-    sendError(res, 404, 'Not Found');
-  } catch {
+    if (method === 'GET') return await handleStatic(res, pathname);
+    sendError(res, 404, 'Not found');
+  } catch (error) {
+    if (error instanceof RequestError) return sendError(res, error.status, error.message);
     sendError(res, 500, 'Internal Server Error');
   }
 });
