@@ -33,6 +33,7 @@ const input = {
 };
 const match = { id: z.string().uuid(), version: z.number().int().nonnegative() };
 export const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('alerts'), enable: z.boolean() }).strict(),
   z.object({ action: z.literal('add'), ...input }).strict(),
   z.object({ action: z.literal('import'), text: z.string().max(32000) }).strict(),
   z.object({ action: z.literal('edit'), ...match, ...input }).strict(),
@@ -54,6 +55,8 @@ type State = {
   previous: Partial<Record<Feed, { cursor: string; bound: string }>>;
   protected: boolean;
   digest?: string;
+  verifiedChat?: string;
+  alertChat?: string;
 };
 function routine(next: number, period: number, enabled = false): Routine {
   return { next, period, enabled, failures: 0 };
@@ -105,7 +108,11 @@ function append(s: State, t: Pick<Task, 'title' | 'source'>, now: number) {
   s.tasks.unshift(task);
   return task;
 }
-function changeTask(s: State, c: Exclude<z.infer<typeof command>, { action: 'routine' }>, now: number) {
+function changeTask(
+  s: State,
+  c: Exclude<z.infer<typeof command>, { action: 'routine' | 'alerts' }>,
+  now: number,
+) {
   if (c.action === 'import') {
     const titles = new Set(s.tasks.filter((t) => !t.completed && !t.archived).map((t) => t.title));
     const items = parseList(c.text).filter((t) => !titles.has(t));
@@ -197,7 +204,7 @@ export class Agenda {
     closeSync(openSync(file, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600));
     this.db = new DatabaseSync(file);
     this.db.exec(
-      'PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS agenda(id INTEGER PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY);',
+      'PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS agenda(id INTEGER PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS alerts(task TEXT, due INTEGER, batch TEXT, at INTEGER, receipt TEXT, PRIMARY KEY(task,due)); CREATE INDEX IF NOT EXISTS alertBatch ON alerts(batch);',
     );
     this.db.prepare('INSERT OR IGNORE INTO agenda VALUES (1,?)').run(JSON.stringify(initial(this.clock())));
   }
@@ -241,7 +248,12 @@ export class Agenda {
     });
   }
   view(paired = false): AgendaView {
-    const { tasks, history, jobs } = this.state();
+    const { tasks, history, jobs, alertChat, verifiedChat } = this.state();
+    const latest = this.db
+      .prepare(
+        'SELECT at,count(*) AS count,receipt FROM alerts WHERE batch=(SELECT batch FROM alerts ORDER BY rowid DESC LIMIT 1) GROUP BY batch,at,receipt',
+      )
+      .get() as AgendaView['alerts']['latest'];
     return {
       tasks,
       history,
@@ -249,6 +261,7 @@ export class Agenda {
       beat: this.beat,
       model: !!process.env.GEMINI_API_KEY,
       connected: this.vault.status(),
+      alerts: { verified: !!verifiedChat, enabled: !!alertChat, latest: latest && { ...latest } },
       vault: this.vault.available,
       paired,
     };
@@ -256,12 +269,31 @@ export class Agenda {
   disconnect(feed: Feed) {
     this.transaction((s) => {
       this.vault.disconnect(feed);
+      if (feed === 'telegram') {
+        delete s.alertChat;
+        delete s.verifiedChat;
+      }
       delete s.previous[feed];
       s.jobs[feed] = routine(this.clock(), s.jobs[feed].period);
     });
   }
   async apply(raw: unknown) {
     const c = command.parse(raw);
+    if (c.action === 'alerts') {
+      return this.transaction((s) => {
+        if (!c.enable) {
+          delete s.alertChat;
+          return;
+        }
+        if (
+          !s.verifiedChat ||
+          s.previous.telegram?.bound !== s.verifiedChat ||
+          !this.vault.status().telegram
+        )
+          throw Error('Verify chat first');
+        s.alertChat = s.verifiedChat;
+      });
+    }
     if (c.action !== 'routine') return this.transaction((s) => changeTask(s, c, this.clock()));
     const kind = c.job;
     if (c.op === 'run') return this.run(kind, true);
@@ -374,6 +406,13 @@ export class Agenda {
           }
         }
         checkCapacity(s, 0);
+        if (kind === 'telegram') {
+          if (s.verifiedChat !== bound) {
+            delete s.alertChat;
+            delete s.verifiedChat;
+          }
+          if (items.some((m) => m.text)) s.verifiedChat = bound;
+        }
         s.previous[kind as Feed] = { cursor, bound };
         detail = count + ' new ' + (count === 1 ? 'task' : 'tasks');
       }
@@ -399,21 +438,44 @@ export class Agenda {
       this.active.delete(claimed.id);
     }
   }
+  private async reminders(now: number, snapshot: State) {
+    const due = (t: Task) => !t.archived && !t.completed && !t.notified && t.due !== null && t.due <= now;
+    if (!snapshot.tasks.some(due)) return;
+    // Persist the occurrence before dispatch. A lost response must never trigger another message.
+    const batch = randomUUID();
+    const { bound, count } = this.transaction((s) => {
+      const bound = s.alertChat;
+      const insert = this.db.prepare('INSERT OR IGNORE INTO alerts(task,due,batch,at) VALUES(?,?,?,?)');
+      let count = 0;
+      for (const t of s.tasks.filter(due)) {
+        t.notified = true;
+        log(s, { kind: 'task', at: now, task: t.id, detail: 'Reminder due' });
+        if (bound && insert.run(t.id, t.due, batch, now).changes) count++;
+      }
+      return { bound, count };
+    });
+    if (!bound || !count) return;
+    const receipt = await this.vault.notify(bound, count).catch(() => null);
+    if (this.stopped) return;
+    this.transaction((s) => {
+      if (receipt) this.db.prepare('UPDATE alerts SET receipt=? WHERE batch=?').run(receipt, batch);
+      else if (s.alertChat === bound) delete s.alertChat;
+      log(s, {
+        kind: 'telegram',
+        at: this.clock(),
+        detail: receipt
+          ? 'Telegram confirmed ' + count + (count === 1 ? ' reminder' : ' reminders')
+          : 'Delivery uncertain. Check Telegram. Alerts paused.',
+      });
+    });
+  }
   async tick() {
     if (this.stopped) return;
     this.beat = this.clock();
     const snapshot = this.state();
-    const due = (t: Task) =>
-      !t.archived && !t.completed && !t.notified && t.due !== null && t.due <= this.beat;
-    if (snapshot.tasks.some(due))
-      this.transaction((s) => {
-        for (const t of s.tasks.filter(due)) {
-          t.notified = true;
-          log(s, { kind: 'task', at: this.beat, task: t.id, detail: 'Reminder due' });
-        }
-      });
-    await Promise.all(
-      kinds
+    await Promise.all([
+      this.reminders(this.beat, snapshot),
+      ...kinds
         .filter(
           (k) =>
             snapshot.jobs[k].enabled &&
@@ -421,7 +483,7 @@ export class Agenda {
             !((snapshot.jobs[k].lease?.until ?? 0) > this.beat),
         )
         .map((k) => this.run(k)),
-    );
+    ]);
   }
   start() {
     if (this.timer) return;

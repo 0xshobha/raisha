@@ -12,6 +12,7 @@ import { join, resolve, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { type Feed, feeds } from './agenda-types.ts';
 import { atomic } from './store.ts';
+import { remind } from './reminder.ts';
 import { readChat, validateChat } from './chat.ts';
 import { exchange, readGmail, startGoogle, type Client } from './gmail.ts';
 
@@ -153,6 +154,11 @@ export class Connections {
   disconnect(feed: Feed) {
     if (feed === 'gmail') this.pending = undefined;
     if (this.status()[feed]) unlinkSync(this.file(feed));
+  }
+  async notify(bound: string, count: number) {
+    const raw = this.read('telegram');
+    if (digest('telegram' + raw) !== bound) throw Error('Account changed');
+    return remind(chat.parse(JSON.parse(raw)), count, this.send);
   }
   async poll(feed: Feed, previous?: { cursor: string; bound: string }) {
     const raw = this.read(feed),

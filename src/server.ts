@@ -250,7 +250,14 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse) {
     app.protect();
     paired = true;
   }
-  if ((app.needsPair() || action === 'connect' || action === 'disconnect' || action === 'lock') && !paired)
+  if (
+    (app.needsPair() ||
+      action === 'alerts' ||
+      action === 'connect' ||
+      action === 'disconnect' ||
+      action === 'lock') &&
+    !paired
+  )
     return sendError(res, 401, 'Unlock personal data with your local pairing key.');
   try {
     if (action === 'listen') {

@@ -182,6 +182,7 @@ test('the HTTP agenda requires pairing once connected and never returns a secret
     config: { owner: 'U42', channel: 'D17', token: 'testing-only' },
   };
   assert.equal((await post(link)).code, 401);
+  assert.equal((await post({ action: 'alerts', enable: true })).code, 401);
   const key = readFileSync(join(dir, 'pair'), 'utf8');
   const { cookie } = await post({ action: 'pair', key });
   assert.ok(cookie);
@@ -247,4 +248,101 @@ test('capacity rolls back a feed page and archiving frees room for its retry', a
   assert.equal(a.view().tasks[0].title, 'New task');
   assert.equal(a.view().jobs.telegram.result, '1 new task');
   await assert.rejects(a.apply({ action: 'task', op: 'restore', id: tasks[0].id, version: 1 }), /2,000/);
+});
+
+function privateChat(name: string, reply: () => Promise<Response>) {
+  const bodies: string[] = [];
+  const vault = new Connections(join(home, name + '-vault'), async (url, options) => {
+    if (String(url).endsWith('/getMe'))
+      return Response.json({ ok: true, result: { id: 123, is_bot: true } });
+    if (String(url).includes('/getUpdates?'))
+      return Response.json({
+        ok: true,
+        result: [
+          {
+            update_id: 17,
+            message: {
+              message_id: 1,
+              from: { id: 45, is_bot: false },
+              chat: { id: 45, type: 'private' },
+              text: 'Private chat task',
+            },
+          },
+        ],
+      });
+    assert.equal(options?.redirect, 'error');
+    assert.equal(options?.method, 'POST');
+    assert.ok(String(url).endsWith('/sendMessage'));
+    bodies.push(String(options?.body));
+    return reply();
+  });
+  vault.connect('telegram', { token: '123:dummy-only', owner: '45', channel: '45' }, '');
+  const create = () => new Agenda(join(home, name), vault, undefined, now);
+  return { create, bodies };
+}
+const alerts = { action: 'alerts', enable: true };
+test('only the opted-in private chat gets one aggregate alert after simultaneous ticks and restarts', async () => {
+  const { create, bodies } = privateChat('confirmed', async () =>
+    Response.json({ ok: true, result: { message_id: 32, chat: { id: 45, type: 'private' } } }),
+  );
+  const a = create();
+  await assert.rejects(a.apply(alerts));
+  await a.apply(job('telegram'));
+  await a.apply({ action: 'add', title: 'Before opt-in', due: time });
+  await a.tick();
+  assert.equal(bodies.length, 0);
+  await a.apply(alerts);
+  for (const title of ['Private A', 'Private B']) await a.apply({ action: 'add', title, due: time + 1 });
+  const b = create();
+  time += 2;
+  await Promise.all([a.tick(), b.tick()]);
+  a.close();
+  b.close();
+  const c = create();
+  await c.tick();
+  await c.tick();
+  assert.equal(bodies.length, 1);
+  assert.equal(JSON.parse(bodies[0]).chat_id, 45);
+  assert.match(bodies[0], /2 reminders/);
+  assert.doesNotMatch(bodies[0], /Private|dummy/);
+  assert.deepEqual(c.view().alerts.latest, { count: 2, receipt: '32', at: time });
+  c.disconnect('telegram');
+  assert.equal(c.view().alerts.enabled, false);
+  assert.equal(c.view().alerts.verified, false);
+  c.close();
+});
+test('an unexpected Telegram recipient never produces a receipt or an automatic retry', async () => {
+  const { create, bodies } = privateChat('wrong', async () =>
+    Response.json({ ok: true, result: { message_id: 99, chat: { id: 66, type: 'private' } } }),
+  );
+  const a = create();
+  await a.apply(job('telegram'));
+  await a.apply(alerts);
+  await a.apply({ action: 'add', title: 'Private work', due: time });
+  await a.tick();
+  assert.equal(a.view().alerts.latest?.receipt, null);
+  assert.equal(a.view().alerts.enabled, false);
+  await a.apply(alerts);
+  await a.tick();
+  assert.equal(bodies.length, 1);
+  a.close();
+});
+test('crash after dispatch leaves an unconfirmed receipt and suppresses duplicate sends', async () => {
+  const suspended = Promise.withResolvers<Response>();
+  const { create, bodies } = privateChat('lost', () => suspended.promise);
+  const a = create();
+  await a.apply(job('telegram'));
+  await a.apply(alerts);
+  await a.apply({ action: 'add', title: 'Private work', due: time });
+  const pending = a.tick();
+  assert.equal(bodies.length, 1);
+  a.close();
+  const b = create();
+  await b.tick();
+  assert.equal(b.view().alerts.latest?.receipt, null);
+  suspended.reject(Error('lost'));
+  await pending;
+  await b.tick();
+  assert.equal(bodies.length, 1);
+  b.close();
 });

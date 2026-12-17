@@ -37,6 +37,11 @@ export type AgendaView = {
   model: boolean;
   vault: boolean;
   paired: boolean;
+  alerts: {
+    verified: boolean;
+    enabled: boolean;
+    latest?: { at: number; count: number; receipt: string | null };
+  };
 };
 export const names: Record<Job, string> = {
   gmail: 'Gmail',

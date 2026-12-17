@@ -180,6 +180,9 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
                 {job.error}
               </p>
             )}
+            {configured && feed === 'telegram' && view.paired && (
+              <TelegramAlerts view={view} busy={busy} submit={submit} />
+            )}
             {view.paired && (
               <div className="routine-actions">
                 {configured ? (
@@ -242,5 +245,37 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
         );
       })}
     </>
+  );
+}
+
+function TelegramAlerts({ view, busy, submit }: { view: AgendaView; busy: boolean; submit: Submit }) {
+  const { enabled, verified, latest } = view.alerts;
+  return (
+    <div className="pairing">
+      <strong>Private reminders</strong>
+      <p>
+        {verified
+          ? 'Send only the number of reminders due to your verified bot chat, even with this tab closed. Alerts run separately from imports.'
+          : 'Send a task to the bot, then import it to verify your private chat.'}
+      </p>
+      {latest && (
+        <p>
+          Last alert · {new Date(latest.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST ·{' '}
+          {latest.receipt
+            ? 'Telegram confirmed message ' + latest.receipt
+            : 'Unconfirmed. Check the chat before taking action. Raisha won’t resend this alert.'}
+        </p>
+      )}
+      {verified && (
+        <button
+          type="button"
+          className="outlined"
+          disabled={busy}
+          onClick={() => submit({ action: 'alerts', enable: !enabled })}
+        >
+          {enabled ? 'Turn off alerts' : 'Send future due counts to Telegram'}
+        </button>
+      )}
+    </div>
   );
 }
