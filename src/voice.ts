@@ -29,10 +29,10 @@ export function voice(s: Shift, question?: string) {
   return task;
 }
 
-async function synthesize(dir: string, text: string): Promise<Buffer> {
+export async function synthesize(dir: string, text: string): Promise<Buffer> {
   const root = await lstat(dir);
   if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077) !== 0)
-    throw new Error('Voice requires a private shift directory');
+    throw new Error('Voice requires a private directory');
   const cwd = await mkdtemp(join(dir, '.voice-'));
   try {
     await writeFile(join(cwd, 'brief.txt'), text, { flag: 'wx', mode: 0o600 });

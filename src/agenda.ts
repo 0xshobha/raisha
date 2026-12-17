@@ -16,7 +16,9 @@ import {
 import { Connections } from './connections.ts';
 import { plan, type Load } from './priority.ts';
 import { list } from './store.ts';
-import { canDecide } from './workspace.ts';
+import { spoken } from './focus.ts';
+import { synthesize } from './voice.ts';
+import { canDecide, metadata } from './workspace.ts';
 import { target } from './assignment.ts';
 import { measure } from './probe.ts';
 
@@ -166,13 +168,15 @@ function workload(tasks: Task[], now: number): Load {
     open: current.length,
     due: current.filter((t) => t.due && t.due <= now).length,
     priority: current.filter((t) => t.starred).length,
-    reviews: shifts.filter(canDecide).length,
+    reviews: shifts.filter((s) => canDecide(s) && !metadata(s.id).archived).length,
     interruptions: shifts.filter((s) => s.events.some((e) => e.step === 'resume')).length,
   };
 }
 type Result = { detail: string; batch?: Awaited<ReturnType<Connections['poll']>> };
 export class Agenda {
   private db: DatabaseSync;
+  private readonly dir: string;
+  private speaking = false;
   private beat = 0;
   private readonly active = new Map<string, AbortController>();
   private timer?: ReturnType<typeof setInterval>;
@@ -184,6 +188,7 @@ export class Agenda {
     private readonly clock = Date.now,
   ) {
     const dir = join(home, 'personal');
+    this.dir = dir;
     mkdirSync(dir, { mode: 0o700, recursive: true });
     const st = lstatSync(dir);
     if (!st.isDirectory() || st.uid !== process.getuid?.() || st.mode & 0o077)
@@ -210,6 +215,18 @@ export class Agenda {
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
+    }
+  }
+  async listen() {
+    if (this.speaking) throw Error('Voice already in use');
+    const { tasks } = this.state(),
+      now = this.clock();
+    const text = spoken(tasks, now, workload(tasks, now).reviews);
+    this.speaking = true;
+    try {
+      return await synthesize(this.dir, text);
+    } finally {
+      this.speaking = false;
     }
   }
   get heartbeat() {

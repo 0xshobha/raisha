@@ -8,6 +8,8 @@ import {
   Clock3,
   Ellipsis,
   FileUp,
+  CalendarDays,
+  Volume2,
   RefreshCw,
   Star,
   Sunrise,
@@ -16,6 +18,9 @@ import {
 } from 'lucide-react';
 import type { Workspace } from './workspace.ts';
 import { names, type AgendaView, type Task } from './agenda-types.ts';
+import { calendar } from './calendar.ts';
+import { focus } from './focus.ts';
+import Player from './Player.tsx';
 import { TaskComposer } from './TaskComposer.tsx';
 import { Routines } from './Routines.tsx';
 import { InboxSources, Unlock } from './InboxSources.tsx';
@@ -233,12 +238,14 @@ function Tasks({ view, submit, busy }: Props) {
     </section>
   );
 }
-function Activity({ view }: { view: AgendaView }) {
-  const recent = view.history.filter(
-    (e) =>
-      !(e.kind === 'plan' && e.at === view.jobs.plan.finished) &&
-      !(e.kind === 'brief' && e.at === view.jobs.brief.finished),
-  );
+function Activity({ view, summary = false }: { view: AgendaView; summary?: boolean }) {
+  const recent = !summary
+    ? view.history
+    : view.history.filter(
+        (e) =>
+          !(e.kind === 'plan' && e.at === view.jobs.plan.finished) &&
+          !(e.kind === 'brief' && e.at === view.jobs.brief.finished),
+      );
   return (
     <section className="day-log">
       <h2>Recent activity</h2>
@@ -257,6 +264,16 @@ function Activity({ view }: { view: AgendaView }) {
     </section>
   );
 }
+function exportDates(tasks: Task[]) {
+  const url = URL.createObjectURL(
+    new Blob([calendar(tasks, Date.now())], { type: 'text/calendar;charset=utf-8' }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'raisha.ics';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
 function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) => void }) {
   const { view, submit, busy } = props;
   const audits = d.audits.filter((a) => a.status === 'running').length;
@@ -266,7 +283,16 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
   );
   const pending = view.tasks.filter((t) => !t.archived && !t.completed);
   const due = pending.filter((t) => t.due && t.due <= Date.now());
-  const main = due[0] || pending.find((t) => t.starred);
+  const [audio, showAudio] = useState(false);
+  const order = focus(pending, Date.now());
+  const main = order[0]?.task;
+  const dated = pending.filter((t) => t.due !== null);
+  const audioKey = JSON.stringify([
+    reviews.length,
+    pending.length,
+    due.length,
+    ...order.map((o) => [o.task.id, o.task.version]),
+  ]);
   const date = new Date().toLocaleDateString('en-IN', {
     timeZone: 'Asia/Kolkata',
     weekday: 'long',
@@ -300,6 +326,26 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
           </p>
         </div>
       </div>
+      <div className="day-tools">
+        {d.voice && (
+          <button type="button" className="text" aria-expanded={audio} onClick={() => showAudio(!audio)}>
+            <Volume2 />
+            {audio ? 'Close audio' : 'Listen to my day'}
+          </button>
+        )}
+        {!!dated.length && (
+          <button type="button" className="text" onClick={() => exportDates(dated)}>
+            <CalendarDays />
+            Save calendar (.ics)
+          </button>
+        )}
+      </div>
+      {audio && (
+        <section className="day-audio">
+          <small>Local English voice · Includes your next task titles</small>
+          <Player key={audioKey} id="agenda" />
+        </section>
+      )}
       <div className="day-columns">
         <div>
           <Tasks {...props} />
@@ -330,6 +376,18 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
         <div className="day-side">
           <section>
             <h2>Focus plan</h2>
+            {order.length > 0 && (
+              <ol className="focus-list">
+                {order.map(({ task, reason, minutes }) => (
+                  <li key={task.id}>
+                    <small>
+                      {reason} · {minutes} min
+                    </small>
+                    <div>{task.title}</div>
+                  </li>
+                ))}
+              </ol>
+            )}
             {plan.result && (
               <>
                 <small>{localTime(plan.finished!)} IST · Omega</small>
@@ -365,7 +423,7 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
               Manage routines <ArrowUpRight />
             </button>
           </section>
-          <Activity view={view} />
+          <Activity view={view} summary />
         </div>
       </div>
     </>

@@ -16,8 +16,8 @@ export function Unlock({ submit, busy }: { submit: Submit; busy: boolean }) {
         <KeyRound /> Pair this browser
       </strong>
       <p>
-        Enter the key from the private <code>pair</code> file in your Raisha vault. Pairing lasts 24 hours
-        or until the service restarts.
+        Enter the key from the private <code>pair</code> file in your Raisha vault. Once paired, your agenda
+        always requires this key to unlock. Each session lasts 24 hours or until the service restarts.
       </p>
       <input
         type="password"
@@ -41,7 +41,7 @@ const guides = {
   discord:
     'Collect your last 50 messages from a one-to-one bot conversation. Group and server channels are rejected.',
   slack:
-    'Read the latest 15 messages in your direct conversation with the installed bot. It needs im:read and im:history.',
+    'Start with the latest 15 messages in your bot conversation. Later syncs catch up 15 at a time. It needs im:read and im:history.',
 };
 function Settings({
   feed,

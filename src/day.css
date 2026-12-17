@@ -425,3 +425,34 @@ aside .history {
     gap: 4px;
   }
 }
+
+.day-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: -4px 0 16px;
+}
+.day-tools button {
+  padding: 4px 0;
+}
+.day-audio {
+  max-width: 700px;
+  margin: 0 0 20px;
+}
+.day-audio .player {
+  margin-top: 8px;
+}
+.focus-list {
+  padding-left: 20px;
+  margin: 8px 0 18px;
+}
+.focus-list li {
+  padding-left: 4px;
+  margin: 6px 0 10px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.focus-list li::marker {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}

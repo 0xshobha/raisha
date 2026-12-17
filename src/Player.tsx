@@ -34,14 +34,15 @@ export default function Player({ id, question, audio }: PlayerProps) {
 
     async function loadAudio() {
       try {
+        const personal = id === 'agenda';
         const response = audio
           ? new Response(Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)))
-          : await fetch(`/api/shifts/${id}/voice`, {
-              ...(question
+          : await fetch(personal ? '/api/agenda' : `/api/shifts/${id}/voice`, {
+              ...(personal || question
                 ? {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ question }),
+                    body: JSON.stringify(personal ? { action: 'listen' } : { question }),
                   }
                 : {}),
               signal: controller.signal,
@@ -197,7 +198,7 @@ export default function Player({ id, question, audio }: PlayerProps) {
     if (!blobUrl) return;
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = `shift-${id}-${question ? 'answer' : 'voice'}.ogg`;
+    a.download = id === 'agenda' ? 'raisha-today.ogg' : `shift-${id}-${question ? 'answer' : 'voice'}.ogg`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

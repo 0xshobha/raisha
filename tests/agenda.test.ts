@@ -185,6 +185,8 @@ test('the HTTP agenda requires pairing once connected and never returns a secret
   const key = readFileSync(join(dir, 'pair'), 'utf8');
   const { cookie } = await post({ action: 'pair', key });
   assert.ok(cookie);
+  assert.equal((await post(read)).code, 401);
+  assert.equal((await post({ action: 'listen' })).code, 401);
   const linked = await post(link, cookie);
   assert.equal(linked.code, 200);
   assert.doesNotMatch(linked.body, /testing-only|D17/);

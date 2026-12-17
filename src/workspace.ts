@@ -12,7 +12,7 @@ export interface Meta {
   name?: string;
   notes: { at: string; text: string }[];
 }
-function metadata(id: string): Meta {
+export function metadata(id: string): Meta {
   const file = join(folder(id), 'owner.json');
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { notes: [] };
 }

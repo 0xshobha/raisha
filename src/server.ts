@@ -247,15 +247,27 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse) {
       'Set-Cookie',
       'raisha_owner=' + token + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400',
     );
+    app.protect();
     paired = true;
   }
   if ((app.needsPair() || action === 'connect' || action === 'disconnect' || action === 'lock') && !paired)
     return sendError(res, 401, 'Unlock personal data with your local pairing key.');
   try {
+    if (action === 'listen') {
+      const audio = await app.listen().catch(() => undefined);
+      if (!audio) return sendError(res, 503, 'Voice unavailable');
+      if (app.needsPair() && !vault.authorized(req.headers.cookie))
+        return sendError(res, 401, 'Unlock personal data.');
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': 'audio/ogg',
+        'Content-Length': audio.length,
+      });
+      return res.end(audio);
+    }
     if (action === 'connect') {
       const { feed, config } = connect.parse(body);
       const url = vault.connect(feed, config, 'http://' + req.headers.host);
-      app.protect();
       if (url) return sendJson(res, 200, { url });
     } else if (action === 'disconnect') {
       app.disconnect(disconnect.parse(body).feed);
