@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { gitEnv } from '../src/executable.ts';
 import { filesAt, patchDiff } from '../src/repair.ts';
 import { digestOf } from '../src/assignment.ts';
-import { verifyAudit } from '../src/verify-audit.ts';
+import { auditReport } from '../src/audit-report.tsx';
+import { replayEvidence, verifyAudit } from '../src/verify-audit.ts';
 
 test('offline replay requires matching Git files, regression, measurements, elapsed time and clean termination', (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'audit-fixture-'));
@@ -86,7 +87,7 @@ test('offline replay requires matching Git files, regression, measurements, elap
     step('verify', 'finished');
     pair('review');
     pair('final');
-    row(pass, 'review', { review: 'fixture' });
+    row(pass, 'review', { review: '<script>private-note</script>' });
   }
   row(29, 'finished', { passes: 29, inputs: 8700 });
   const text = rows.join('\n') + '\n';
@@ -94,13 +95,24 @@ test('offline replay requires matching Git files, regression, measurements, elap
     writeFileSync(path, data);
     return verifyAudit(path, candidate, repo);
   };
-  const good = replay(text);
+  writeFileSync(path, text);
+  const evidence = replayEvidence(path, candidate, repo);
+  const good = evidence.report;
+  const html = auditReport(evidence);
+  assert.match(html, /Complete · 29\/29/);
+  assert.match(html, /8400–8699/);
+  assert.ok(html.includes(good.logSha256));
+  assert.doesNotMatch(html, /private-note|<script|fixture|workflow_run_|https?:/);
+  assert.match(html, /Cloud gate not checked/);
   assert.equal(good.complete, true);
   assert.equal(good.replayedInputs, 8700);
   assert.equal(good.originalMisses, 8698);
   assert.equal(good.cloud, 'not checked');
   const partial = replay(rows.slice(0, 15).join('\n') + '\n');
   assert.equal(partial.complete, false);
+  const preview = auditReport(replayEvidence(path, candidate, repo));
+  assert.match(preview, /Incomplete · stalled · 1\/29/);
+  assert.doesNotMatch(preview, /300–599/);
   assert.equal(partial.replayedInputs, 300);
   assert.throws(() => replay(text + '{'), /Unfinished/);
   assert.throws(() => replay(text.replace('"actual":2', '"actual":3')), /Measurement/);

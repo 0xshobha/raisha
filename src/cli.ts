@@ -22,10 +22,18 @@ async function startShift() {
   return create(request, correctOnce);
 }
 async function main() {
-  if (command === 'verify-audit' && arg && words.length === 1) {
-    const { verifyAudit } = await import('./verify-audit.ts');
-    const report = verifyAudit(arg, words[0]);
-    console.log(JSON.stringify(report, null, 2));
+  if (
+    command === 'verify-audit' &&
+    arg &&
+    (words.length === 1 || (words.length === 2 && words[1] === '--html'))
+  ) {
+    const { replayEvidence } = await import('./verify-audit.ts');
+    const evidence = replayEvidence(arg, words[0]);
+    const { report } = evidence;
+    if (words.length === 2) {
+      const { auditReport } = await import('./audit-report.tsx');
+      console.log(auditReport(evidence));
+    } else console.log(JSON.stringify(report, null, 2));
     if (!report.complete) process.exitCode = 2;
     else if (report.candidateMisses) process.exitCode = 1;
     return;

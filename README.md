@@ -214,6 +214,14 @@ This reads a snapshot of the log. It compares the sample tree and proposal finge
 
 Exit 0 requires a completed seven-hour record and zero candidate misses. Exit 2 means the reviewed portion matched but the run is still incomplete. Exit 1 indicates a mismatch, interruption, remaining candidate misses or a failed check. A replay checks consistency. It cannot authenticate the timestamps, prove who ran the agents or confirm a cloud decision.
 
+For a recording, save a standalone report to a fresh private file. Use silent mode to keep the command banner out of the HTML.
+
+```sh
+(umask 077; set -C; pnpm --silent shift verify-audit runs/<session>.jsonl .raisha/<shift-id>/candidate --html > ~/raisha-replay.html)
+```
+
+The same exit codes apply. An incomplete replay produces a labeled snapshot. The report shows UTC review times, input ranges, counts and fingerprints. It omits model replies and needs no network connection. Keep the original log for independent verification.
+
 ## Own inputs and cloud checks
 
 Set `RAISHA_TARGET` to a flat directory with a `contract.md`, `cases.json`, a self-contained ES module and a Node test. Follow [the example](sample/cases.json). Each case takes one finite number and expects one finite number. Use regular files up to 64 KiB each and reserve `regression.test.mjs` for Raisha. This version supports one module per assignment. The extended range audit is specific to the included delivery contract. Candidate checks also work for other supported modules in a tracked subdirectory. Keep the same `RAISHA_TARGET` when checking the proposal.

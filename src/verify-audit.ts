@@ -55,7 +55,7 @@ function readEvidence(path: string) {
 }
 
 // Read only a named log and two trusted sample directories. No owner database or model needed.
-export function verifyAudit(path: string, proposal: string, repo = '.') {
+export function replayEvidence(path: string, proposal: string, repo = '.') {
   const { audit, first, elapsedMs, logSha256, baselines, checks } = readEvidence(path);
   const source = filesAt(join(repo, 'sample'));
   const git = (...args: string[]) =>
@@ -93,24 +93,31 @@ export function verifyAudit(path: string, proposal: string, repo = '.') {
         throw Error('Measurement mismatch');
     }
     return {
-      session: audit.session,
-      status: audit.status,
-      complete: audit.status === 'complete',
-      started: audit.started,
-      last: audit.last,
-      elapsedMs,
-      reviewed: audit.passes,
-      replayedInputs: audit.tested,
-      originalMisses: audit.originalMisses,
-      candidateMisses: audit.candidateMisses,
-      retries: audit.retries,
-      base: first.baseRevision,
-      proposalSha256: first.hash,
-      logSha256,
-      regression: 'failed before, passed after',
-      cloud: 'not checked',
+      intervals: audit.intervals,
+      report: {
+        session: audit.session,
+        status: audit.status,
+        complete: audit.status === 'complete',
+        started: audit.started,
+        last: audit.last,
+        elapsedMs,
+        reviewed: audit.passes,
+        replayedInputs: audit.tested,
+        originalMisses: audit.originalMisses,
+        candidateMisses: audit.candidateMisses,
+        retries: audit.retries,
+        base: first.baseRevision,
+        proposalSha256: first.hash,
+        logSha256,
+        regression: 'failed before, passed after',
+        cloud: 'not checked',
+      },
     };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+export function verifyAudit(path: string, proposal: string, repo = '.') {
+  return replayEvidence(path, proposal, repo).report;
 }
