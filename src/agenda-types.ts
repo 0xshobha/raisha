@@ -36,7 +36,7 @@ export type AgendaView = {
   connected: Record<Feed, boolean>;
   model: boolean;
   vault: boolean;
-  googleReady: boolean;
+  paired: boolean;
 };
 export const names: Record<Job, string> = {
   gmail: 'Gmail',

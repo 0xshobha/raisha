@@ -16,6 +16,7 @@ import {
 
 export async function runCrew(opts: {
   id: string;
+  signal?: AbortSignal;
   dir: string;
   question: string;
   evidence: string;
@@ -92,6 +93,7 @@ export async function runCrew(opts: {
 
   const run = {
     sessionId: opts.id,
+    signal: opts.signal,
     input: opts.checkpoint?.state.input ?? { question: opts.question, evidence: opts.evidence },
   };
   const result = opts.checkpoint

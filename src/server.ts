@@ -1,3 +1,5 @@
+import { Agenda } from './agenda.ts';
+import { feeds } from './agenda-types.ts';
 import { z } from 'zod';
 import { canDecide, editMeta, overview, checked } from './workspace.ts';
 import { restrict } from './permission.ts';
@@ -220,10 +222,94 @@ function validateRequest(req: IncomingMessage) {
   }
   return new URL(req.url || '/', 'http://' + host).pathname;
 }
+let personal: Agenda | undefined;
+function agenda() {
+  return (personal ??= new Agenda());
+}
+const pair = z.object({ action: z.literal('pair'), key: z.string().max(120) }).strict();
+const connect = z
+  .object({ action: z.literal('connect'), feed: z.enum(feeds), config: z.unknown() })
+  .strict();
+const disconnect = z.object({ action: z.literal('disconnect'), feed: z.enum(feeds) }).strict();
+async function agendaPost(req: IncomingMessage, res: ServerResponse) {
+  const body = await readBody(req, 48000);
+  const type = z.object({ action: z.string() }).safeParse(body);
+  if (!type.success) return sendError(res, 400, 'Choose a valid action.');
+  const app = agenda();
+  const { vault } = app;
+  let paired = vault.authorized(req.headers.cookie);
+  const action = type.data.action;
+  if (action === 'pair') {
+    const valid = pair.safeParse(body);
+    const token = valid.success && vault.available && vault.pair(valid.data.key);
+    if (!token) return sendError(res, 401, 'Check the local pairing key.');
+    res.setHeader(
+      'Set-Cookie',
+      'raisha_owner=' + token + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400',
+    );
+    paired = true;
+  }
+  if ((app.needsPair() || action === 'connect' || action === 'disconnect' || action === 'lock') && !paired)
+    return sendError(res, 401, 'Unlock personal data with your local pairing key.');
+  try {
+    if (action === 'connect') {
+      const { feed, config } = connect.parse(body);
+      const url = vault.connect(feed, config, 'http://' + req.headers.host);
+      app.protect();
+      if (url) return sendJson(res, 200, { url });
+    } else if (action === 'disconnect') {
+      app.disconnect(disconnect.parse(body).feed);
+    } else if (action === 'lock') {
+      vault.lock();
+      res.setHeader('Set-Cookie', 'raisha_owner=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+      return sendJson(res, 200, { locked: true });
+    } else if (action !== 'read' && action !== 'pair') {
+      await app.apply(body);
+    }
+  } catch {
+    return sendError(
+      res,
+      400,
+      action === 'import'
+        ? 'Use up to 100 text tasks, one per line or in a JSON array.'
+        : action === 'connect'
+          ? 'Check the account details and private folder. Disconnect before changing accounts.'
+          : 'Check the date, task and routine state. Refresh before retrying a changed item.',
+    );
+  }
+  if (app.needsPair() && !vault.authorized(req.headers.cookie) && action !== 'pair')
+    return sendError(res, 401, 'Unlock personal data.');
+  return sendJson(res, 200, app.view(paired));
+}
+async function callback(req: IncomingMessage, res: ServerResponse) {
+  const { vault } = agenda();
+  let linked = false;
+  if (vault.authorized(req.headers.cookie)) {
+    try {
+      await vault.finish(new URL(req.url!, 'http://' + req.headers.host));
+      linked = true;
+    } catch {
+      /* Never return a provider error or OAuth code to the client. */
+    }
+  }
+  res.writeHead(303, {
+    ...SECURITY_HEADERS,
+    'Referrer-Policy': 'no-referrer',
+    Location: linked ? '/#connections' : '/#connections/failed',
+  });
+  res.end();
+}
 export const server = createServer(async (req, res) => {
   try {
     const pathname = validateRequest(req),
       method = req.method;
+    if (method === 'POST' && pathname === '/api/agenda') return await agendaPost(req, res);
+    if (method === 'GET' && pathname === '/connect/google') return await callback(req, res);
+    if (method === 'GET' && pathname === '/api/health') {
+      const beat = agenda().heartbeat;
+      const ok = beat > 0 && Date.now() - beat < 40000;
+      return sendJson(res, ok ? 200 : 503, { ok, beat });
+    }
     if (method === 'GET' && pathname === '/api/shifts') {
       return sendJson(res, 200, overview(list(), [...activeWorkers.keys()]));
     }
@@ -255,6 +341,12 @@ export const server = createServer(async (req, res) => {
     if (error instanceof RequestError) return sendError(res, error.status, error.message);
     sendError(res, 500, 'Internal Server Error');
   }
+});
+
+server.on('listening', () => agenda().start());
+server.on('close', () => {
+  personal?.close();
+  personal = undefined;
 });
 
 if (import.meta.url === `file://${process.argv[1]}`) {

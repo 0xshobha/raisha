@@ -1,0 +1,389 @@
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
+import { mkdirSync, lstatSync, closeSync, openSync, constants } from 'node:fs';
+import { z } from 'zod';
+import { advance, cadence, morning, parseList } from './pace.ts';
+import {
+  feeds,
+  type Entry,
+  type Job,
+  type Feed,
+  type Routine,
+  type Task,
+  type AgendaView,
+} from './agenda-types.ts';
+import { Connections } from './connections.ts';
+import { plan, type Load } from './priority.ts';
+import { list } from './store.ts';
+import { canDecide } from './workspace.ts';
+import { target } from './assignment.ts';
+import { measure } from './probe.ts';
+
+const minute = 60000;
+const kinds = ['brief', 'plan', 'check', ...feeds] as const;
+const input = {
+  title: z.string().trim().min(1).max(280),
+  note: z.string().trim().max(1200).default(''),
+  due: z.number().int().min(1).max(4102444800000).nullable().default(null),
+  repeat: cadence.default('once'),
+  starred: z.boolean().default(false),
+};
+const match = { id: z.string().uuid(), version: z.number().int().nonnegative() };
+export const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('add'), ...input }).strict(),
+  z.object({ action: z.literal('import'), text: z.string().max(32000) }).strict(),
+  z.object({ action: z.literal('edit'), ...match, ...input }).strict(),
+  z
+    .object({
+      action: z.literal('task'),
+      ...match,
+      op: z.enum(['complete', 'reopen', 'star', 'archive', 'restore', 'snooze', 'tomorrow']),
+    })
+    .strict(),
+  z
+    .object({ action: z.literal('routine'), job: z.enum(kinds), op: z.enum(['run', 'pause', 'enable']) })
+    .strict(),
+]);
+type State = {
+  tasks: Task[];
+  history: Entry[];
+  jobs: Record<Job, Routine>;
+  previous: Partial<Record<Feed, { cursor: string; bound: string }>>;
+  protected: boolean;
+  digest?: string;
+};
+function routine(next: number, period: number, enabled = false): Routine {
+  return { next, period, enabled, failures: 0 };
+}
+function initial(now: number): State {
+  return {
+    tasks: [],
+    history: [],
+    previous: {},
+    protected: false,
+    jobs: {
+      brief: routine(morning(now), 1440, true),
+      plan: routine(morning(now), 1440),
+      check: routine(now, 60),
+      gmail: routine(now, 15),
+      telegram: routine(now, 2),
+      discord: routine(now, 5),
+      slack: routine(now, 5),
+    },
+  };
+}
+function log(s: State, event: Entry) {
+  s.history.unshift(event);
+  s.history.length = Math.min(s.history.length, 100);
+}
+function append(s: State, t: Pick<Task, 'title' | 'source'>, now: number) {
+  if (s.tasks.length >= 2000) throw Error('Agenda full');
+  const task: Task = {
+    id: randomUUID(),
+    note: '',
+    due: null,
+    repeat: 'once',
+    starred: false,
+    version: 0,
+    archived: false,
+    completed: null,
+    notified: false,
+    created: now,
+    ...t,
+  };
+  s.tasks.unshift(task);
+  return task;
+}
+function changeTask(s: State, c: Exclude<z.infer<typeof command>, { action: 'routine' }>, now: number) {
+  if (c.action === 'import') {
+    const titles = new Set(s.tasks.filter((t) => !t.completed && !t.archived).map((t) => t.title));
+    const items = parseList(c.text).filter((t) => !titles.has(t));
+    for (const title of items.toReversed()) append(s, { title, source: 'import' }, now);
+    log(s, { at: now, kind: 'task', detail: 'Imported ' + items.length + ' tasks' });
+    return;
+  }
+  if ((c.action === 'edit' || c.action === 'add') && c.repeat !== 'once' && !c.due)
+    throw Error('Missing date');
+  if (c.action === 'add') {
+    const t = append(s, { title: c.title, source: 'local' }, now);
+    Object.assign(t, { due: c.due, repeat: c.repeat, note: c.note, starred: c.starred });
+    return;
+  }
+  const t = s.tasks.find((a) => a.id === c.id);
+  if (!t || t.version !== c.version) throw Error('Task changed');
+  if (c.action === 'edit') {
+    if (t.due !== c.due) t.notified = false;
+    Object.assign(t, { title: c.title, due: c.due, repeat: c.repeat, note: c.note, starred: c.starred });
+  } else {
+    if (t.archived && c.op !== 'restore') throw Error('Archived');
+    if (c.op === 'complete') {
+      if (t.completed) throw Error('Completed already');
+      const next = t.due && advance(t.due, t.repeat, now);
+      if (next) {
+        t.due = next;
+        t.notified = false;
+      } else t.completed = now;
+      log(s, {
+        at: now,
+        kind: 'task',
+        detail: next ? 'Completed and rescheduled' : 'Completed',
+        task: t.id,
+      });
+    }
+    if (c.op === 'reopen') {
+      t.completed = null;
+      t.notified = false;
+    }
+    if (c.op === 'star') t.starred = !t.starred;
+    if (c.op === 'archive' || c.op === 'restore') t.archived = c.op === 'archive';
+    if (c.op === 'tomorrow' || c.op === 'snooze') {
+      t.due = c.op === 'snooze' ? now + 60 * minute : morning(now, 0) + 8 * 60 * minute;
+      t.notified = false;
+    }
+  }
+  t.version++;
+}
+function workload(tasks: Task[], now: number): Load {
+  const current = tasks.filter((t) => !t.completed && !t.archived);
+  const shifts = list();
+  return {
+    open: current.length,
+    due: current.filter((t) => t.due && t.due <= now).length,
+    priority: current.filter((t) => t.starred).length,
+    reviews: shifts.filter(canDecide).length,
+    interruptions: shifts.filter((s) => s.events.some((e) => e.step === 'resume')).length,
+  };
+}
+type Result = { detail: string; batch?: Awaited<ReturnType<Connections['poll']>> };
+export class Agenda {
+  private db: DatabaseSync;
+  private beat = 0;
+  private timer?: ReturnType<typeof setInterval>;
+  private stopped = false;
+  constructor(
+    home = process.env.RAISHA_HOME || '.raisha',
+    readonly vault = new Connections(),
+    private readonly planner = plan,
+    private readonly clock = Date.now,
+  ) {
+    const dir = join(home, 'personal');
+    mkdirSync(dir, { mode: 0o700, recursive: true });
+    const st = lstatSync(dir);
+    if (!st.isDirectory() || st.uid !== process.getuid?.() || st.mode & 0o077)
+      throw Error('Private agenda directory required');
+    const file = join(dir, 'agenda.sqlite');
+    closeSync(openSync(file, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600));
+    this.db = new DatabaseSync(file);
+    this.db.exec(
+      'PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS agenda(id INTEGER PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY);',
+    );
+    this.db.prepare('INSERT OR IGNORE INTO agenda VALUES (1,?)').run(JSON.stringify(initial(this.clock())));
+  }
+  private state(): State {
+    return JSON.parse(String(this.db.prepare('SELECT state FROM agenda WHERE id=1').get()!.state));
+  }
+  private transaction<T>(fn: (s: State) => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const s = this.state(),
+        result = fn(s);
+      this.db.prepare('UPDATE agenda SET state=? WHERE id=1').run(JSON.stringify(s));
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  get heartbeat() {
+    return this.beat;
+  }
+  needsPair() {
+    return this.state().protected || Object.values(this.vault.status()).some(Boolean);
+  }
+  protect() {
+    this.transaction((s) => {
+      s.protected = true;
+    });
+  }
+  view(paired = false): AgendaView {
+    const { tasks, history, jobs } = this.state();
+    return {
+      tasks,
+      history,
+      jobs,
+      beat: this.beat,
+      model: !!process.env.GEMINI_API_KEY,
+      connected: this.vault.status(),
+      vault: this.vault.available,
+      paired,
+    };
+  }
+  disconnect(feed: Feed) {
+    this.transaction((s) => {
+      this.vault.disconnect(feed);
+      delete s.previous[feed];
+      s.jobs[feed] = routine(this.clock(), s.jobs[feed].period);
+    });
+  }
+  async apply(raw: unknown) {
+    const c = command.parse(raw);
+    if (c.action !== 'routine') return this.transaction((s) => changeTask(s, c, this.clock()));
+    const kind = c.job;
+    if (c.op === 'run') return this.run(kind, true);
+    this.transaction((s) => {
+      const j = s.jobs[kind];
+      if (c.op === 'pause') {
+        j.enabled = false;
+        delete j.lease;
+        return;
+      }
+      if (j.enabled) return;
+      if (kind === 'plan' && !process.env.GEMINI_API_KEY) throw Error('Missing model');
+      if (kind === 'check') s.digest = target().digest;
+      if (feeds.some((f) => f === kind) && !this.vault.status()[kind as Feed]) throw Error('Connect first');
+      j.enabled = true;
+      j.failures = 0;
+      j.next = j.period === 1440 ? morning(this.clock()) : this.clock();
+    });
+  }
+  private claim(kind: Job, manual: boolean) {
+    return this.transaction((s) => {
+      const j = s.jobs[kind],
+        now = this.clock();
+      if (!manual && (!j.enabled || now < j.next)) return;
+      if (j.lease && j.lease.until > now) {
+        if (manual) throw Error('Already working');
+        return;
+      }
+      if (j.lease && kind === 'plan') {
+        delete j.lease;
+        j.error = 'Plan interrupted. Run it again when ready.';
+        j.next = morning(now);
+        return;
+      }
+      j.lease = { id: randomUUID(), until: now + 180000 };
+      if (kind === 'check' && !j.enabled) s.digest = target().digest;
+      return { s, id: j.lease.id };
+    });
+  }
+  private async execute(kind: Job, s: State): Promise<Result> {
+    if (kind === 'check') {
+      const scope = target();
+      if (scope.digest !== s.digest) throw Error('Changed contract');
+      const rows = measure(process.env.RAISHA_TARGET || 'sample');
+      if (target().digest !== s.digest) throw Error('Changed contract');
+      const failed = rows.filter((r) => r.actual !== r.expected).length;
+      return { detail: scope.config.source + ' · ' + failed + ' of ' + rows.length + ' cases failed' };
+    }
+    if (kind === 'brief' || kind === 'plan') {
+      const counts = workload(s.tasks, this.clock());
+      if (kind === 'plan') return { detail: await this.planner(counts) };
+      return {
+        detail:
+          counts.open +
+          ' open tasks · ' +
+          counts.due +
+          ' due · ' +
+          counts.priority +
+          ' priorities · ' +
+          counts.reviews +
+          ' patches awaiting a decision',
+      };
+    }
+    return { detail: '', batch: await this.vault.poll(kind, s.previous[kind]) };
+  }
+  private settle(kind: Job, id: string, result?: Result) {
+    if (this.stopped) return;
+    this.transaction((s) => {
+      const j = s.jobs[kind],
+        at = this.clock();
+      if (j.lease?.id !== id) return;
+      delete j.lease;
+      if (!result) {
+        j.failures++;
+        const reason =
+          kind === 'check'
+            ? 'Check the authorized files and sandbox. Re-enable after changes.'
+            : kind === 'plan'
+              ? 'Plan unavailable. Check the model connection.'
+              : 'Sync failed. Check account access, permissions and rate limits.';
+        j.error = reason;
+        if (kind === 'check' || j.failures >= 4) j.enabled = false;
+        j.next =
+          kind === 'plan'
+            ? morning(at)
+            : at + minute * Math.min(60, j.period * 2 ** Math.min(j.failures - 1, 5));
+        log(s, { kind, at, detail: reason });
+        return;
+      }
+      let detail = result.detail;
+      if (result.batch) {
+        const { cursor, bound, items } = result.batch;
+        let count = 0;
+        const remember = this.db.prepare('INSERT OR IGNORE INTO seen VALUES (?)');
+        for (const item of items) {
+          if (item.text && remember.run(item.id).changes) {
+            append(s, { source: kind as Feed, title: item.text }, at);
+            count++;
+          }
+        }
+        s.previous[kind as Feed] = { cursor, bound };
+        detail = count + ' new ' + (count === 1 ? 'task' : 'tasks');
+      }
+      j.result = detail;
+      j.finished = at;
+      j.failures = 0;
+      delete j.error;
+      j.next = j.period === 1440 ? morning(at) : at + j.period * minute;
+      log(s, { kind, at, detail });
+    });
+  }
+  private async run(kind: Job, manual = false) {
+    const claimed = this.claim(kind, manual);
+    if (!claimed) return;
+    try {
+      const result = await this.execute(kind, claimed.s);
+      this.settle(kind, claimed.id, result);
+    } catch {
+      this.settle(kind, claimed.id);
+    }
+  }
+  async tick() {
+    if (this.stopped) return;
+    this.beat = this.clock();
+    const snapshot = this.state();
+    const due = (t: Task) =>
+      !t.archived && !t.completed && !t.notified && t.due !== null && t.due <= this.beat;
+    if (snapshot.tasks.some(due))
+      this.transaction((s) => {
+        for (const t of s.tasks.filter(due)) {
+          t.notified = true;
+          log(s, { kind: 'task', at: this.beat, task: t.id, detail: 'Reminder due' });
+        }
+      });
+    await Promise.all(
+      kinds
+        .filter(
+          (k) =>
+            snapshot.jobs[k].enabled &&
+            snapshot.jobs[k].next <= this.beat &&
+            !((snapshot.jobs[k].lease?.until ?? 0) > this.beat),
+        )
+        .map((k) => this.run(k)),
+    );
+  }
+  start() {
+    if (this.timer) return;
+    const pulse = () => void this.tick().catch(() => console.warn('Agenda unavailable. Retrying.'));
+    this.timer = setInterval(pulse, 10000);
+    this.timer.unref();
+    pulse();
+  }
+  close() {
+    this.stopped = true;
+    clearInterval(this.timer);
+    this.db.close();
+  }
+}

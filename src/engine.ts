@@ -95,6 +95,7 @@ async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
       : undefined;
     stage = 'running the Omega crew';
     const assessment = await runCrew({
+      signal,
       id: s.id,
       dir,
       question: s.question,
