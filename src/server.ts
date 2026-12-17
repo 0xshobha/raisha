@@ -1,3 +1,4 @@
+import { startupAction, unconfirmed } from './recovery.ts';
 import { freshBeat, watchdog } from './watchdog.ts';
 import { InboxFault } from './inbox-fault.ts';
 import { Agenda, AgendaFull, StaleTask } from './agenda.ts';
@@ -9,7 +10,7 @@ import { restrict } from './permission.ts';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { create } from './assignment.ts';
 import { type Shift, list, load, lock, record } from './store.ts';
-import { work, resetFailure } from './engine.ts';
+import { work, resetFailure, closeInterrupted } from './engine.ts';
 import { voice } from './voice.ts';
 import { loadSite } from './site.ts';
 
@@ -38,11 +39,20 @@ function sendError(res: ServerResponse, status: number, message: string) {
   sendJson(res, status, { error: message });
 }
 
-function launch(id: string) {
+function recoverWebShift() {
+  try {
+    const candidate = list().find((s) => startupAction(s));
+    if (candidate) launch(candidate.id, true);
+  } catch {
+    console.warn('Could not read interrupted web shifts. Check saved reviews.');
+  }
+}
+
+function launch(id: string, startup = false) {
   const controller = new AbortController();
   activeWorkers.set(id, controller);
-  void work(id, controller.signal)
-    .catch(() => console.warn('Cannot acquire shift', id))
+  void work(id, controller.signal, startup)
+    .catch(() => console.warn('Could not run shift', id))
     .finally(() => activeWorkers.delete(id));
 }
 
@@ -82,7 +92,7 @@ async function handleShiftsPost(req: IncomingMessage, res: ServerResponse) {
 
   let shift: Shift;
   try {
-    shift = create(jsonBody);
+    shift = create(jsonBody, false, 'web');
   } catch {
     return sendError(
       res,
@@ -163,7 +173,15 @@ async function handleAction(req: IncomingMessage, res: ServerResponse, id: strin
     controller.abort();
     return sendJson(res, 202, s);
   }
+  if (action === 'hold') {
+    try {
+      return sendJson(res, 200, closeInterrupted(id));
+    } catch {
+      return sendError(res, 409, 'Worker busy or shift changed. Refresh the review.');
+    }
+  }
   if (action === 'resume') {
+    if (unconfirmed(s)) return sendError(res, 409, 'Unconfirmed edit. Close without retrying.');
     if (!['queued', 'running', 'failed'].includes(s.state) || activeWorkers.size) {
       return sendError(res, 409, 'Worker unavailable');
     }
@@ -414,7 +432,7 @@ export const server = createServer(async (req, res) => {
     }
 
     const actionMatch = pathname.match(
-      /^\/api\/shifts\/([0-9a-f]{16})\/(keep|discard|cancel|resume|restrict|meta)$/,
+      /^\/api\/shifts\/([0-9a-f]{16})\/(keep|discard|cancel|resume|hold|restrict|meta)$/,
     );
     if (method === 'POST' && actionMatch) {
       return await handleAction(req, res, actionMatch[1], actionMatch[2]);
@@ -430,7 +448,10 @@ export const server = createServer(async (req, res) => {
 
 const standalone = import.meta.url === `file://${process.argv[1]}`;
 const reportProgress = standalone ? watchdog(process.env) : undefined;
-server.on('listening', () => agenda().start(reportProgress));
+server.on('listening', () => {
+  agenda().start(reportProgress);
+  recoverWebShift();
+});
 server.on('close', () => {
   personal?.close();
   personal = undefined;

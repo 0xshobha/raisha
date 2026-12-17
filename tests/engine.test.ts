@@ -49,6 +49,7 @@ test('crash after intent does not repeat an ambiguous external action', async ()
   const result = await work(s.id);
   assert.equal(result.state, 'held');
   assert.match(result.decision!, /confirmed patch/);
+  assert.ok(!result.events.some((e) => e.step === 'resume'));
   assert.equal(result.events.filter((e) => e.step === 'intent').length, 0);
 });
 test('audit explores distinct inputs on each pass', () => {

@@ -4,13 +4,15 @@ import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Shift, folder, load, record, lock, atomic } from './store.ts';
-import { checkProposal, unconfirmed } from './correction.ts';
+import { target } from './assignment.ts';
+import { startupAction, unconfirmed } from './recovery.ts';
+import { checkProposal } from './correction.ts';
 import { measure } from './probe.ts';
 import { checkGate } from './gate.ts';
 import { propose, patchDiff } from './repair.ts';
 import { runCrew } from './workflow.ts';
 
-export async function work(id: string, signal?: AbortSignal): Promise<Shift> {
+export async function work(id: string, signal?: AbortSignal, startup = false): Promise<Shift> {
   signal?.throwIfAborted();
   const unlock = lock(id);
   try {
@@ -18,7 +20,16 @@ export async function work(id: string, signal?: AbortSignal): Promise<Shift> {
     if (s.state !== 'queued' && s.state !== 'running') {
       return s;
     }
-    return await perform(s, signal);
+    if (s.id !== id) throw Error('Shift identity mismatch');
+    if (startup) {
+      const action = startupAction(s);
+      if (!action) return s;
+      if (action === 'check') {
+        if (!intact(s) || target().digest !== s.digest) return holdDrift(s);
+        record(s, 'restart', 'Resuming local checks once after a server restart. No provider calls.');
+      }
+    }
+    return await perform(s, signal, startup);
   } finally {
     unlock();
   }
@@ -38,15 +49,15 @@ export function resetFailure(id: string) {
   }
 }
 
-async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
+async function perform(s: Shift, signal?: AbortSignal, offline = false): Promise<Shift> {
   const { id } = s;
   let stage = 'reading the snapshot';
   try {
+    if (unconfirmed(s)) return holdUnconfirmed(s);
     const resumed = s.state === 'running';
     s.state = 'running';
     s.attempt = randomUUID();
     record(s, resumed ? 'resume' : 'start', s.attempt);
-    if (unconfirmed(s)) throw new Error('Unconfirmed repair');
 
     const dir = folder(id);
     const originalDir = path.join(dir, 'original');
@@ -62,8 +73,13 @@ async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
 
     if (!s.gate) {
       const projectKey = process.env.SONAR_PROJECT_KEY;
-      s.gate = await checkGate(projectKey, s.revision);
-      record(s, 'gate', `Checked base revision gate: ${s.gate.state}`);
+      s.gate = offline
+        ? {
+            state: 'pending',
+            reason: 'Server restarted before the gate was saved. Run a new check to refresh it.',
+          }
+        : await checkGate(projectKey, s.revision);
+      record(s, 'gate', offline ? s.gate.reason : `Checked base revision gate: ${s.gate.state}`);
     }
 
     signal?.throwIfAborted();
@@ -156,13 +172,8 @@ async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
     if (signal?.aborted) {
       s.state = 'cancelled';
       s.decision = 'Stopped by the owner. The original is unchanged.';
-    } else if (s.correction?.state === 'requested') {
-      s.state = 'held';
-      s.decision = 'Correction unconfirmed. Inspect the isolated copies. No automatic retry.';
-    } else if (s.intent && !s.patch) {
-      s.state = 'held';
-      s.decision =
-        'Tirion did not leave a confirmed patch. Inspect the isolated copy before starting again.';
+    } else if (unconfirmed(s)) {
+      return holdUnconfirmed(s);
     } else {
       s.state = 'failed';
       s.failure =
@@ -171,6 +182,29 @@ async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
     }
     record(s, s.state, s.failure ?? s.decision);
     return s;
+  }
+}
+
+function holdUnconfirmed(s: Shift) {
+  s.state = 'held';
+  delete s.failure;
+  s.decision =
+    s.correction?.state === 'requested'
+      ? 'Correction unconfirmed. Inspect the isolated copies. No automatic retry.'
+      : 'Tirion did not leave a confirmed patch. Inspect the isolated copy before starting again.';
+  record(s, 'held', s.decision);
+  return s;
+}
+
+export function closeInterrupted(id: string) {
+  const release = lock(id);
+  try {
+    const s = load(id);
+    if (s.id !== id || !unconfirmed(s) || !['running', 'queued', 'failed'].includes(s.state))
+      throw Error('No interrupted edit');
+    return holdUnconfirmed(s);
+  } finally {
+    release();
   }
 }
 

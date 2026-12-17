@@ -1,3 +1,4 @@
+import { unconfirmed } from './recovery.ts';
 import { createHash } from 'node:crypto';
 import { cpSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,10 +8,6 @@ import { measure, regression } from './probe.ts';
 import { patchDiff, propose } from './repair.ts';
 
 const testFile = 'regression.test.mjs';
-
-export function unconfirmed(s: Shift) {
-  return !!(s.intent && !s.patch) || s.correction?.state === 'requested';
-}
 
 export async function checkProposal(s: Shift, signal?: AbortSignal, request = propose) {
   if (unconfirmed(s) || !s.patch || !s.hash || !intact(s)) throw Error('Unconfirmed or changed proposal');

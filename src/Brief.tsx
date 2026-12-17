@@ -1,3 +1,4 @@
+import { unconfirmed } from './recovery.ts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
@@ -104,6 +105,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
   const [transcript, read] = useState(false);
   const running = ['running', 'queued'].includes(s.state),
     active = d?.active.includes(s.id);
+  const uncertain = unconfirmed(s);
   const hasReview = (!!s.review || !!audio) && ['held', 'review'].includes(s.state) && !s.invalid;
   const stale = !!d && d.digest !== s.digest;
   const before = s.baseline ?? [],
@@ -268,7 +270,9 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                 {running
                   ? active
                     ? s.events.at(-1)?.step.replaceAll('_', ' ')
-                    : 'Resume this shift from its checkpoint'
+                    : uncertain
+                      ? 'Repair outcome unknown'
+                      : 'Resume this shift from its checkpoint'
                   : readout}
               </h2>
               {hasReview ? (
@@ -277,7 +281,9 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                 <p>
                   {s.failure ||
                     (running
-                      ? 'You can safely leave this page.'
+                      ? !active && uncertain
+                        ? 'Close this shift to hold the isolated files for inspection. No edit will be repeated.'
+                        : 'You can safely leave this page.'
                       : 'Open the checks below for the measured results.')}
                 </p>
               )}
@@ -536,30 +542,39 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
               </button>
             )}
             {update && !active && (running || s.state === 'failed') && (
-              <button className="primary" disabled={busy} onClick={() => update('resume')}>
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => update(uncertain ? 'hold' : 'resume')}
+              >
                 <RotateCcw />
-                Resume shift
+                {uncertain ? 'Close without retrying' : 'Resume shift'}
               </button>
             )}
-            {update && s.patch && !s.invalid && !s.owner && ['held', 'review'].includes(s.state) && (
-              <>
-                <button
-                  className="primary"
-                  disabled={busy || stale}
-                  onClick={() => update('keep', {}, 'Kept for local review')}
-                >
-                  Keep for review
-                </button>
-                <button
-                  className="outlined wide"
-                  disabled={busy || stale}
-                  onClick={() => update('discard', {}, 'Proposal set aside')}
-                >
-                  Set aside
-                </button>
-                <small>Your decision stays local.</small>
-              </>
-            )}
+            {update &&
+              !uncertain &&
+              s.patch &&
+              !s.invalid &&
+              !s.owner &&
+              ['held', 'review'].includes(s.state) && (
+                <>
+                  <button
+                    className="primary"
+                    disabled={busy || stale}
+                    onClick={() => update('keep', {}, 'Kept for local review')}
+                  >
+                    Keep for review
+                  </button>
+                  <button
+                    className="outlined wide"
+                    disabled={busy || stale}
+                    onClick={() => update('discard', {}, 'Proposal set aside')}
+                  >
+                    Set aside
+                  </button>
+                  <small>Your decision stays local.</small>
+                </>
+              )}
             {s.owner && <p>{s.owner === 'keep' ? 'Kept for local review' : 'Set aside'} · No merge</p>}
           </section>
           {resumes > 0 && (

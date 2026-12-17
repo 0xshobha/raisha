@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { request } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { save, type Shift } from '../src/store.ts';
+import { save, load, lock, type Shift } from '../src/store.ts';
 import { create } from '../src/assignment.ts';
 import { work } from '../src/engine.ts';
 import { overview } from '../src/workspace.ts';
@@ -132,6 +132,7 @@ test('web controls enforce local origin, payload size and split multilingual not
     assert.equal(result.code, 200);
     assert.match(result.headers['cache-control'] ?? '', /no-store/);
     const completed = JSON.parse(result.data.toString()) as Shift;
+    assert.equal(completed.webMode, 'local');
     assert.equal(completed.state, 'held');
     assert.equal(completed.baseline?.filter((r) => r.actual !== r.expected).length, 5);
     assert.equal((await send('GET', path)).code, 200);
@@ -139,6 +140,31 @@ test('web controls enforce local origin, payload size and split multilingual not
     assert.equal((await send('POST', path + '/' + id + '/cancel', {})).code, 409);
     assert.equal((await send('POST', path + '/' + id + '/restrict', {})).code, 409);
     assert.equal((await send('GET', path + '/' + id + '/voice')).code, 503);
+  });
+  await t.test('hold never resumes stale or locked work', async () => {
+    const s = create({ mode: 'repair', question: 'Check the sample conversion' });
+    const endpoint = path + '/' + s.id;
+    const hold = async () => (await send('POST', endpoint + '/hold', {})).code;
+    assert.equal(await hold(), 409);
+    assert.deepEqual(load(s.id), s);
+    s.state = 'running';
+    s.intent = true;
+    save(s);
+    assert.equal((await send('POST', endpoint + '/resume', {})).code, 409);
+    const release = lock(s.id);
+    try {
+      assert.equal(await hold(), 409);
+    } finally {
+      release();
+    }
+    assert.deepEqual(load(s.id), s);
+    assert.equal(await hold(), 200);
+    assert.equal(await hold(), 409);
+    assert.equal(load(s.id).state, 'held');
+    assert.deepEqual(
+      load(s.id).events.map((e) => e.step),
+      ['scope', 'held'],
+    );
   });
   await t.test('private artifacts and unknown shifts stay inaccessible', async () => {
     for (const p of [

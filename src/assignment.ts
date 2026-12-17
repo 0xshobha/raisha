@@ -79,7 +79,7 @@ export function target() {
   };
 }
 
-export function create(input: unknown, correctOnce = false): Shift {
+export function create(input: unknown, correctOnce = false, origin: 'web' | 'cli' = 'cli'): Shift {
   const request = assignment.parse(input);
   if (correctOnce && request.mode !== 'repair') throw Error('Corrections require repair permission');
   const { files, config, revision, contractPath, digest, sample } = target();
@@ -93,6 +93,7 @@ export function create(input: unknown, correctOnce = false): Shift {
   const now = new Date().toISOString();
   const s: Shift = {
     ...request,
+    ...(origin === 'web' ? { webMode: request.mode } : {}),
     ...(correctOnce ? { correctOnce: true } : {}),
     id,
     sample,

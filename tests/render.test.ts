@@ -171,3 +171,16 @@ test('a due, running or stopped import never advertises a stale next start', () 
   assert.doesNotMatch(paused, /Auto-sync|Due now|Next \d/);
   assert.match(paused, /Sync every 5 min/);
 });
+
+test('an uncertain repair offers a hold instead of a retry or approval', () => {
+  const s = sample();
+  s.correction = { state: 'requested', firstHash: s.hash!, misses: 1, red: true, green: false };
+  delete s.review;
+  const render = () =>
+    renderToStaticMarkup(createElement(Brief, { s, name: 'Interrupted', update: async () => true }));
+  s.state = 'running';
+  assert.match(render(), /Close without retrying/);
+  assert.doesNotMatch(render(), /Resume shift|Resume this shift/);
+  s.state = 'held';
+  assert.doesNotMatch(render(), /Keep for review/);
+});

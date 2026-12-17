@@ -173,6 +173,8 @@ Open the file in a browser to play the briefing, ask written questions, inspect 
 
 ## Interrupt and recover
 
+On startup the server checks the 30 most recent shifts and handles at most one interrupted web assignment. It can finish a local check once within an hour of creation if the source and snapshot still match. It reuses saved measurements and leaves an unfinished cloud gate pending. It holds an uncertain edit for inspection without calling Tirion again. CLI runs, older records without a web marker and model calls need manual recovery.
+
 ```sh
 node --import tsx src/cli.ts run repair "Correct the documented time estimate. Leave the legacy client alone."
 ```

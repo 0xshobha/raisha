@@ -12,6 +12,7 @@ export type Shift = {
   source: string;
   digest: string;
   invalid?: boolean;
+  webMode?: Shift['mode'];
   title?: string;
   issue?: string;
   question: string;
@@ -104,7 +105,7 @@ export function list(): Shift[] {
     if (entry.isDirectory() && /^[a-f0-9]{16}$/.test(entry.name)) {
       try {
         const s = load(entry.name);
-        shifts.push(s);
+        if (s.id === entry.name) shifts.push(s);
       } catch {
         // ignore invalid shift folders/files
       }

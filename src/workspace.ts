@@ -1,3 +1,4 @@
+import { unconfirmed } from './recovery.ts';
 import { join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
@@ -93,6 +94,7 @@ export function overview(shifts: Shift[], active: string[]) {
 }
 export type Workspace = ReturnType<typeof overview>;
 export function canDecide(s: Shift) {
-  if (s.invalid || !s.patch || !['held', 'review'].includes(s.state) || s.owner) return false;
+  if (unconfirmed(s) || s.invalid || !s.patch || !['held', 'review'].includes(s.state) || s.owner)
+    return false;
   return context().digest === s.digest && intact(s);
 }
