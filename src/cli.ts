@@ -6,9 +6,18 @@ import { verifyCandidate } from './candidate.ts';
 import { create } from './assignment.ts';
 import { work, resetFailure } from './engine.ts';
 import { load } from './store.ts';
+import { issueDesk, IssueError, originRepo } from './github.ts';
 import { watch } from './watch.ts';
 
 const [command, arg, ...words] = process.argv.slice(2);
+async function startShift() {
+  if (command === 'resume') return load(arg);
+  if (command === 'run') return create({ mode: arg, question: words.join(' ') });
+  if (command !== 'issue') throw new Error('Unknown command');
+  const desk = await issueDesk(await originRepo());
+  const request = await desk.assignment(arg, words[0], words.slice(1).join(' '));
+  return create(request);
+}
 async function main() {
   if (command === 'export' && arg && words.length === 1 && words[0].endsWith('.html')) {
     const saved = await replay(arg);
@@ -34,15 +43,20 @@ async function main() {
   }
   if (command === 'watch' && arg) return watch(arg);
   if (command === 'show' && arg) return console.log(JSON.stringify(load(arg), null, 2));
-  if (command !== 'resume' && command !== 'run') throw new Error('Unknown command');
-  const s = command === 'resume' ? load(arg) : create({ mode: arg, question: words.join(' ') });
+  if (command === 'issues' && !arg) {
+    const desk = await issueDesk(await originRepo());
+    console.log(JSON.stringify(await desk.list(), null, 2));
+    return;
+  }
+  const s = await startShift();
   if (command === 'resume' && s.state === 'failed') resetFailure(s.id);
   console.log('Shift', s.id);
   const result = await work(s.id);
   console.log(result.state, briefing(result), result.failure ?? '');
   if (result.state === 'failed') process.exitCode = 1;
 }
-main().catch(() => {
-  console.error('Check the shift state, contract folder and arguments. See README for usage.');
+main().catch((error) => {
+  if (error instanceof IssueError) console.error(error.message);
+  else console.error('Check the shift state, contract folder and arguments. See README for usage.');
   process.exitCode = 1;
 });

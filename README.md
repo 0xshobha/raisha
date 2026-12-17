@@ -110,6 +110,17 @@ flowchart LR
 
 A failed, missing or stale SonarQube result keeps the proposal on hold. **Keep for review** and **Set aside** record a local owner decision. Nothing automatically edits the checkout, publishes a branch or merges a change. The spoken briefing uses measurements and gate records. Model notes are separate and fallible.
 
+## Start from a GitHub issue
+
+On Linux, sign in to GitHub CLI as the owner of the target repository. Raisha uses `/usr/bin/gh` with its existing credential store. If you use a fine-grained token, limit it to the selected repository and read-only Issues access. Keep it outside the checkout. The target folder must belong to the Git checkout with that GitHub origin.
+
+```sh
+pnpm shift issues
+pnpm shift issue 42 local 'Check the travel time against the documented units'
+```
+
+The first command reports the REST allowance and lists open issues from the first 30 results, excluding pull requests. Replace 42 with an open issue number. Read the issue yourself and supply a brief that the target contract can test. Raisha validates the owner, repository, number and open state, then saves the link and a label category with the shift. Issue text and comments stay out of the model prompt. The same command accepts `inspect` or `repair` instead of `local` with the model and permission requirements above. GitHub access is read-only. This does not post a comment, push a branch or open a pull request.
+
 ## Review a result
 
 The overview compares the original with the proposal. Use **Changes** to search both files, hide context, copy the fingerprint or save a diff. **Checks** filters failures and repairs, sorts inputs and exports the full measurement table as CSV. **Activity** separates agent handoffs, recovery and owner decisions.
