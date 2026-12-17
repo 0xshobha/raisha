@@ -1,6 +1,7 @@
+import { canDecide, editMeta, overview } from './workspace.ts';
 import { restrict } from './permission.ts';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
-import { create, target } from './assignment.ts';
+import { create } from './assignment.ts';
 import { type Shift, list, load, lock, record } from './store.ts';
 import { work, resetFailure } from './engine.ts';
 import { voice } from './voice.ts';
@@ -14,7 +15,8 @@ function sendJson(res: ServerResponse, status: number, data: unknown) {
     'Content-Type': 'application/json',
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'self'",
+    'Content-Security-Policy':
+      "default-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     'X-Frame-Options': 'DENY',
   });
   res.end(body);
@@ -61,17 +63,7 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
     }
 
     if (method === 'GET' && pathname === '/api/shifts') {
-      const t = target();
-      const shifts = list();
-      sendJson(res, 200, {
-        shifts,
-        active: [...activeWorkers.keys()],
-        sample: t.sample,
-        source: t.config.source,
-        model: Boolean(process.env.GEMINI_API_KEY),
-        cases: t.config.cases.length,
-      });
-      return;
+      return sendJson(res, 200, overview(list(), [...activeWorkers.keys()]));
     }
 
     if (method === 'POST' && pathname === '/api/shifts') {
@@ -129,7 +121,7 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
     }
 
     const voiceMatch = pathname.match(/^\/api\/shifts\/([0-9a-f]{16})\/voice$/);
-    if (method === 'GET' && voiceMatch) {
+    if ((method === 'GET' || method === 'POST') && voiceMatch) {
       const id = voiceMatch[1];
       let s: Shift;
       try {
@@ -140,7 +132,23 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
       }
 
       try {
-        const audioBuf = await voice(s);
+        let question: string | undefined;
+        if (method === 'POST') {
+          let body = '';
+          req.setEncoding('utf8');
+          for await (const part of req) {
+            body += part;
+            if (Buffer.byteLength(body) > 1024) return sendError(res, 413, 'Question too long');
+          }
+          try {
+            question = JSON.parse(body).question;
+          } catch {
+            return sendError(res, 400, 'Invalid question');
+          }
+          if (typeof question !== 'string' || !question.trim() || question.length > 180)
+            return sendError(res, 400, 'Invalid question');
+        }
+        const audioBuf = await voice(s, question);
         const range = req.headers.range;
         const match = range && /^bytes=(\d+)-(\d*)$/.exec(range);
         const start = match ? Number(match[1]) : 0;
@@ -159,7 +167,8 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
           'Content-Type': 'audio/ogg',
           'Cache-Control': 'private, no-store',
           'X-Content-Type-Options': 'nosniff',
-          'Content-Security-Policy': "default-src 'self'",
+          'Content-Security-Policy':
+            "default-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
           'X-Frame-Options': 'DENY',
         });
         res.end(audioBuf.subarray(start, end + 1));
@@ -171,7 +180,7 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
     }
 
     const actionMatch = pathname.match(
-      /^\/api\/shifts\/([0-9a-f]{16})\/(keep|discard|cancel|resume|restrict)$/,
+      /^\/api\/shifts\/([0-9a-f]{16})\/(keep|discard|cancel|resume|restrict|meta)$/,
     );
     if (method === 'POST' && actionMatch) {
       const id = actionMatch[1];
@@ -203,6 +212,13 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
       } catch {
         return sendError(res, 404, 'Unknown shift');
       }
+      if (action === 'meta') {
+        try {
+          return sendJson(res, 200, editMeta(id, JSON.parse(bodyStr)));
+        } catch {
+          return sendError(res, 400, 'Check the note, title or shift state.');
+        }
+      }
       if (action === 'restrict') {
         if (!activeWorkers.has(id)) return sendError(res, 409, 'Worker inactive');
         try {
@@ -231,7 +247,8 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
         const release = lock(id);
         try {
           s = load(id);
-          if (s.owner) return sendError(res, 409, 'Already decided');
+          if (!canDecide(s))
+            return sendError(res, 409, 'Review cannot be updated. Check the source and evidence.');
           s.owner = action;
           record(s, 'owner', action === 'keep' ? 'Kept for review' : 'Set aside');
           return sendJson(res, 200, s);
@@ -247,7 +264,7 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
       let filePath = '';
       if (pathname === '/' || pathname === '/index.html') {
         filePath = 'dist/index.html';
-      } else if (/^\/assets\/[\w-]+\.(css|js)$/.test(pathname)) {
+      } else if (/^\/assets\/[\w-]+\.(css|js|woff2)$/.test(pathname)) {
         filePath = `dist${pathname}`;
       }
 
@@ -258,7 +275,8 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
           if (fileStat.isFile()) {
             const data = await fs.readFile(filePath);
             let mime = 'application/octet-stream';
-            if (filePath.endsWith('.html')) mime = 'text/html; charset=utf-8';
+            if (filePath.endsWith('.woff2')) mime = 'font/woff2';
+            else if (filePath.endsWith('.html')) mime = 'text/html; charset=utf-8';
             else if (filePath.endsWith('.js')) mime = 'application/javascript; charset=utf-8';
             else if (filePath.endsWith('.css')) mime = 'text/css; charset=utf-8';
             else if (filePath.endsWith('.svg')) mime = 'image/svg+xml';
@@ -269,7 +287,8 @@ export const server = createServer(async (req: IncomingMessage, res: ServerRespo
                 ? 'public, max-age=31536000, immutable'
                 : 'private, no-store',
               'X-Content-Type-Options': 'nosniff',
-              'Content-Security-Policy': "default-src 'self'",
+              'Content-Security-Policy':
+                "default-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
               'X-Frame-Options': 'DENY',
             });
             res.end(data);

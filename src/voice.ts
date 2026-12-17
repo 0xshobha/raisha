@@ -1,3 +1,4 @@
+import { answer } from './evidence.ts';
 import { briefing } from './briefing.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -7,10 +8,10 @@ import type { Shift } from './store.ts';
 
 const cache = new Map<string, Buffer>();
 const pending = new Map<string, Promise<Buffer>>();
-export function voice(s: Shift) {
-  if (!s.review || !s.decision || !['held', 'review'].includes(s.state))
+export function voice(s: Shift, question?: string) {
+  if (s.invalid || !s.review || !s.decision || !['held', 'review'].includes(s.state))
     throw new Error('No completed briefing');
-  const text = briefing(s).slice(0, 1600);
+  const text = (question ? answer(s, question).message : briefing(s)).slice(0, 1600);
   const key = s.id + text;
   const cached = cache.get(key);
   if (cached) return Promise.resolve(cached);
