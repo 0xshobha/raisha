@@ -19,6 +19,7 @@ import {
 import type { Workspace } from './workspace.ts';
 import { names, type SlackMatch, type AgendaView, type Task } from './agenda-types.ts';
 import { calendar } from './calendar.ts';
+import { nextRunAt, nextRunLabel } from './time.ts';
 import { focus } from './focus.ts';
 import Player from './Player.tsx';
 import { GoalDraft } from './GoalDraft.tsx';
@@ -319,9 +320,11 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
     day: 'numeric',
   });
   const plan = view.jobs.plan;
+  const clock = Date.now();
   const next = Object.entries(view.jobs)
-    .filter(([, v]) => v.enabled)
-    .sort((a, b) => a[1].next - b[1].next)[0];
+    .map(([key, job]) => ({ key, job, at: nextRunAt(job, clock) ?? Infinity }))
+    .filter(({ at }) => Number.isFinite(at))
+    .sort((a, b) => a.at - b.at)[0];
   return (
     <>
       <div className="day-cover">
@@ -434,7 +437,7 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
             <h2>Next routine</h2>
             <p>
               {next
-                ? names[next[0] as keyof typeof names] + ' · ' + localTime(next[1].next) + ' IST'
+                ? names[next.key as keyof typeof names] + ' · ' + nextRunLabel(next.job, clock)
                 : 'All routines are paused.'}
             </p>
             {view.jobs.brief.result && <p>{view.jobs.brief.result}</p>}

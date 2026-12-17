@@ -32,8 +32,12 @@ export function routineTime(at: number) {
   return routineClock.format(at) + ' IST';
 }
 
+export function nextRunAt(job: Routine, now: number) {
+  if (!job.enabled || (job.lease && job.lease.until > now)) return;
+  return Math.max(job.next, job.retryAt ?? 0);
+}
 export function nextRunLabel(job: Routine, now: number) {
-  if (!job.enabled || (job.lease && job.lease.until > now)) return '';
-  const at = Math.max(job.next, job.retryAt ?? 0);
+  const at = nextRunAt(job, now);
+  if (at === undefined) return '';
   return at <= now ? 'Due now' : 'Next ' + routineTime(at);
 }
