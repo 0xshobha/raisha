@@ -19,6 +19,7 @@ import { Connections } from './connections.ts';
 import { plan, type Load } from './priority.ts';
 import { list } from './store.ts';
 import { spoken } from './focus.ts';
+import { ChatBatch } from './dm-tasks.ts';
 import type { Bot, Reply } from './dm.ts';
 import { synthesize } from './voice.ts';
 import { canDecide, metadata } from './workspace.ts';
@@ -485,36 +486,14 @@ export class Agenda {
       return reply;
     });
   }
-  private chatSummary(
-    s: State,
-    bound: string,
-    at: number,
-    count: number,
-    voice: boolean,
-    help: boolean,
-  ): Reply {
+  private chatTasks(s: State, bound: string) {
     const ids = new Set(
       this.db
         .prepare('SELECT task FROM dmTasks WHERE bound=?')
         .all(bound)
         .map((r) => r.task),
     );
-    const open = s.tasks.filter((t) => ids.has(t.id) && !t.archived && !t.completed);
-    const due = open.filter((t) => t.due !== null && t.due <= at).length;
-    const stars = open.filter((t) => t.starred).length;
-    const saved = count ? 'Saved ' + count + (count === 1 ? ' task. ' : ' tasks. ') : '';
-    const summary =
-      'Since tracking began in this chat, ' +
-      open.length +
-      ' open, ' +
-      due +
-      ' due now, ' +
-      stars +
-      ' starred.';
-    return {
-      voice,
-      text: saved + summary + (help ? ' Send a task, !brief for counts or !voice for audio.' : ''),
-    };
+    return s.tasks.filter((t) => ids.has(t.id));
   }
   private saveBatch(s: State, kind: Feed, batch: NonNullable<Result['batch']>, at: number, id: string) {
     const j = s.jobs[kind];
@@ -525,31 +504,30 @@ export class Agenda {
       delete j.replyId;
       delete j.replyStatus;
     }
-    // Telegram timestamps have whole-second precision. Match its clock for explicit commands.
-    const start = j.repliesSince ?? Infinity;
-    const commandStart = kind === 'telegram' ? Math.floor(start / 1000) * 1000 : start;
-    let voice = false,
-      help = false,
-      requested = false;
+    const chat =
+      j.repliesSince && kind !== 'gmail'
+        ? new ChatBatch(this.chatTasks(s, bound), j.repliesSince, kind === 'telegram')
+        : undefined;
     const link = this.db.prepare('INSERT INTO dmTasks VALUES (?,?)');
     const remember = this.db.prepare('INSERT OR IGNORE INTO seen VALUES (?)');
     for (const item of items) {
       if (item.text && remember.run(item.id).changes) {
-        const cmd = item.text.toLowerCase();
-        const command = ['!voice', '!brief', '!help'].includes(cmd);
-        if ((item.sent ?? 0) >= (command ? commandStart : start)) {
-          requested = true;
-          voice ||= cmd === '!voice';
-          help ||= cmd === '!help';
-        }
-        if (j.repliesSince && command) continue;
-        const task = append(s, { source: kind, title: item.text }, at);
+        const draft = chat
+          ? chat.accept(item, (task, op) =>
+              changeTask(s, { action: 'task', op, id: task.id, version: task.version }, at),
+            )
+          : { title: item.text };
+        if (!draft) continue;
+        const task = append(s, { source: kind, title: draft.title }, at);
+        if (draft.due) task.due = draft.due;
+        chat?.added(task);
         if (kind !== 'gmail') link.run(task.id, bound);
         count++;
       }
     }
     checkCapacity(s, 0);
-    if (requested) {
+    const reply = chat?.summary(at, count);
+    if (reply) {
       j.replyId = id;
       j.replyStatus = 'Reply pending confirmation';
     }
@@ -563,13 +541,13 @@ export class Agenda {
     s.previous[kind] = { cursor, bound };
     const detail = count + ' new ' + (count === 1 ? 'task' : 'tasks');
 
-    return { detail, reply: requested ? this.chatSummary(s, bound, at, count, voice, help) : undefined };
+    return { detail, reply };
   }
   private async respond(feed: Bot, bound: string, id: string, reply: Reply) {
     const current = () => !this.stopped && this.state().jobs[feed].replyId === id;
     let status = 'Reply unconfirmed. Check your DM. No automatic resend.';
     try {
-      const audio = reply.voice ? await synthesize(this.dir, reply.text) : undefined;
+      const audio = reply.voice ? await synthesize(this.dir, reply.speech) : undefined;
       await this.vault.reply(feed, bound, reply.text, audio, current);
       status = audio ? 'Voice briefing confirmed' : 'DM reply confirmed';
     } catch {

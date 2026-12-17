@@ -457,8 +457,8 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
               <>
                 {job.repliesSince && (
                   <p>
-                    Replies on · Send !brief for task counts, !voice for audio or !help. New tasks get a
-                    confirmation in this DM. Counts cover only tasks tracked here.
+                    Replies on · Send !tasks for references, !brief for counts or !voice for audio. Use
+                    !help to manage tasks from this DM. Titles stay private.
                   </p>
                 )}
                 {job.replyStatus && <p role="status">{job.replyStatus}</p>}

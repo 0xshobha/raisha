@@ -71,9 +71,22 @@ Use **Test connection** to check access without importing tasks. Gmail checks th
 
 These are limited recent views and can miss older messages. Only your own direct chat text becomes tasks. Text is limited to 280 characters. A saved credential alone does not verify access. Imports run in the background. Pause to stop the current read and its schedule. A network outage or rate limit triggers a delayed retry for scheduled imports. A provider's retry window also applies to manual imports, up to 24 hours. Access and configuration errors pause the source immediately. Four other consecutive failures also pause it. Disconnect removes its local credential and stops polling. Revoke provider access separately. Imported tasks remain.
 
-After a successful import, choose **Enable DM replies and voice** for each bot you want to hear from. Slack also needs `chat:write` and `files:write`. Send a task for a confirmation, `!brief` for a summary, `!voice` for an Ogg Opus briefing or `!help` for usage. Telegram shows a voice note. Discord and Slack receive audio files. These are fixed commands. Other messages become tasks.
+After a successful import, choose **Enable DM replies and voice** for each bot you want to hear from. Slack also needs `chat:write` and `files:write`. Send a task for a confirmation, `!brief` for a summary, `!voice` for an Ogg Opus briefing or `!help` for usage. Telegram shows a voice note. Discord and Slack receive audio files. Replies use fixed commands. Other messages become tasks.
 
-The worker replies once per batch on the next import. It counts open, due and starred tasks linked to that same connection since tracking began. Older unlinked tasks and task titles stay out of replies. Audio is synthesized locally. Check Connections for delivery status. A lost response or restart after saving an import can leave delivery unconfirmed. Raisha skips automatic resends. Send a new command to request another briefing. **Stop DM replies** leaves imports on.
+Try **Remind me in 30 minutes to check the build**. Raisha measures the delay from the message timestamp, even if the worker catches up later. Use whole minutes, hours or days up to 30 days. The reminder appears locally. The bot returns a short reference and the due time in India. If the format is unsupported, check the saved task in Today.
+
+Send `!tasks` for up to five recent open references in this conversation. Use a current reference in place of `abcd1234` below.
+
+| DM | Result |
+| --- | --- |
+| `!star abcd1234` or `!unstar abcd1234` | Change priority. |
+| `!snooze abcd1234` | Set the deadline to one hour after processing. |
+| `!tomorrow abcd1234` | Move the deadline to 8 am IST tomorrow. |
+| `!done abcd1234` | Complete the task or advance its repeating deadline. |
+
+A change invalidates the old reference. Use the replacement in the confirmation, or request `!tasks` again. If two tasks are hard to tell apart by time, use Today to check their titles before making changes.
+
+The worker replies once per batch on the next import. It counts open, due and starred tasks linked to that same connection since tracking began. Replies may include references, priority and times. Older unlinked tasks and task titles stay out of replies. Audio is synthesized locally. Check Connections for delivery status. A lost response or restart after saving an import can leave delivery unconfirmed. Raisha skips automatic resends. Send a new command to request another briefing. **Stop DM replies** leaves imports on.
 
 By default, reminders appear in the local agenda. To receive counts in Telegram, first import your own private message, then explicitly enable alerts. Only the count goes to that same chat. The worker records an attempt before sending. Check the chat if confirmation is missing. Raisha won't automatically resend that occurrence.
 

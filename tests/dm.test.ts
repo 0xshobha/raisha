@@ -139,3 +139,71 @@ test('turning off replies while verifying the recipient prevents the POST', asyn
   await assert.rejects(vault.reply('discord', bound, 'Summary', undefined, () => enabled));
   assert.equal(posts, 0);
 });
+
+test('DM reminders and versioned actions survive a restart without crossing accounts', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dm-actions-'));
+  const vault = new Connections(join(dir, 'vault'));
+  vault.connect('telegram', tg, '');
+  vault.connect('discord', dc, '');
+  let now = Date.parse('2026-12-17T16:00:00Z');
+  let app = new Agenda(dir, vault, undefined, () => now);
+  t.after(() => {
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let batch: { id: string; text: string; sent: number }[] = [];
+  const replies: string[] = [];
+  vault.poll = async (feed) => ({ items: batch, bound: feed, cursor: '42' });
+  vault.reply = async (_feed, _bound, text) => {
+    replies.push(text);
+  };
+  const run = (job = 'telegram') => app.apply({ action: 'routine', job, op: 'run' });
+  for (const feed of ['telegram', 'discord']) {
+    await run(feed);
+    await app.apply({ action: 'replies', feed, enable: true });
+  }
+  let seq = 0;
+  const send = async (text: string, job = 'telegram', sent = now) => {
+    batch = [{ id: String(++seq), text, sent }];
+    await run(job);
+    return replies.at(-1)!;
+  };
+  const ref = (s: string) => {
+    const match = /([a-f0-9]{8}) ·/.exec(s);
+    assert.ok(match, s);
+    return match[1];
+  };
+  const task = () => app.view().tasks[0];
+  const sent = now + 1000.56;
+  now += 120000;
+  const first = await send('Remind me in 30 minutes to Review private invoices', 'telegram', sent);
+  assert.equal(task().due, Math.trunc(sent) + 1800000);
+  assert.equal(task().title, 'Review private invoices');
+  assert.doesNotMatch(first, /private invoices/);
+  const key = ref(first);
+  app.close();
+  app = new Agenda(dir, vault, undefined, () => now);
+  await run();
+  assert.equal(replies.length, 1);
+  assert.match(await send('!done ' + key, 'discord'), /No matching/);
+  assert.equal(task().completed, null);
+  assert.equal(ref(await send('!tasks')), key);
+  const star = ref(await send('!star ' + key));
+  assert.notEqual(star, key);
+  assert.equal(task().starred, true);
+  assert.match(await send('!done ' + key), /No matching/);
+  const next = ref(await send('!tomorrow ' + star));
+  assert.equal(task().due, Date.parse('2026-12-18T08:00:00+05:30'));
+  const later = ref(await send('!snooze ' + next));
+  assert.equal(task().due, now + 3600000);
+  const last = ref(await send('!unstar ' + later));
+  assert.equal(task().starred, false);
+  assert.match(await send('!done ' + last), /Completed/);
+  assert.equal(task().completed, now);
+  assert.equal(app.view().tasks.length, 1);
+  assert.doesNotMatch(await send('!tasks'), / · /);
+  assert.match(await send('!done bogus'), /!tasks/);
+  assert.equal(app.view().tasks.length, 1);
+  assert.match(await send('Remind me in 31 days to review'), /without a deadline/);
+  assert.equal(task().due, null);
+});

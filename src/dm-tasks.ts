@@ -1,0 +1,113 @@
+import { createHash } from 'node:crypto';
+import type { Task } from './agenda-types.ts';
+import type { Reply } from './dm.ts';
+import { routineTime } from './time.ts';
+
+type Action = 'done' | 'star' | 'unstar' | 'snooze' | 'tomorrow';
+type Change = (task: Task, op: 'complete' | 'star' | 'snooze' | 'tomorrow') => void;
+type Item = { text: string; sent?: number };
+type Draft = { title: string; due?: number };
+const help =
+  'Send !brief for counts, !voice for audio or !tasks for open references. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build”.';
+const missing = 'No matching open task. Check !tasks for current references.';
+const duration = /^remind me in ([1-9]\d{0,4}) (minute|hour|day)s? to (.+)$/i;
+const action = /^!(done|star|unstar|snooze|tomorrow) ([a-f0-9]{8})$/i;
+
+function reference(task: Task) {
+  return createHash('sha256')
+    .update(task.id + ':' + task.version)
+    .digest('hex')
+    .slice(0, 8);
+}
+function line(task: Task) {
+  return (
+    reference(task) +
+    ' · ' +
+    (task.starred ? 'starred · ' : '') +
+    (task.due ? 'due ' + routineTime(task.due) : 'added ' + routineTime(task.created))
+  );
+}
+
+// Only tasks linked to this exact connection are passed here. No titles go into replies.
+export class ChatBatch {
+  private readonly notes: string[] = [];
+  private voice = false;
+  private requested = false;
+  private list = false;
+  private showHelp = false;
+  constructor(
+    private readonly tasks: Task[],
+    private readonly since: number,
+    private readonly telegram: boolean,
+  ) {}
+  private update(op: Action, ref: string, change: Change) {
+    const matches = this.tasks.filter((t) => !t.completed && !t.archived && reference(t) === ref);
+    if (matches.length !== 1) return missing;
+    const [task] = matches;
+    if (op === 'star' || op === 'unstar') {
+      if (task.starred !== (op === 'star')) change(task, 'star');
+      return (task.starred ? 'Starred ' : 'Unstarred ') + line(task);
+    }
+    change(task, op === 'done' ? 'complete' : op);
+    if (task.completed) return 'Completed ' + ref + '.';
+    return (op === 'done' ? 'Next occurrence ' : 'Rescheduled ') + line(task);
+  }
+  accept(item: Item, change: Change): Draft | undefined {
+    const text = item.text,
+      cmd = text.toLowerCase();
+    const sent = item.sent ?? 0;
+    const control = /^!(voice|brief|tasks|help|done|star|unstar|snooze|tomorrow)(?:\s|$)/i.test(text);
+    const cutoff = control && this.telegram ? Math.floor(this.since / 1000) * 1000 : this.since;
+    if (sent < cutoff) return control ? undefined : { title: text };
+    this.requested = true;
+    if (control) {
+      const match = action.exec(cmd);
+      if (match) this.notes.push(this.update(match[1] as Action, match[2], change));
+      else if (cmd === '!voice') this.voice = true;
+      else if (cmd === '!tasks') this.list = true;
+      else if (cmd !== '!brief') this.showHelp = true;
+      return;
+    }
+    const parsed = duration.exec(text);
+    if (parsed) {
+      const minutes =
+        Number(parsed[1]) * ({ minute: 1, hour: 60, day: 1440 }[parsed[2].toLowerCase()] ?? 0);
+      if (minutes <= 43200 && parsed[3].trim())
+        return { title: parsed[3].trim(), due: Math.trunc(sent) + minutes * 60000 };
+    }
+    if (/^remind me in /i.test(text))
+      this.notes.push('Saved as plain text without a deadline. Use 1 minute to 30 days.');
+    return { title: text };
+  }
+  added(task: Task) {
+    this.tasks.unshift(task);
+    if (task.created >= this.since) this.notes.push(line(task));
+  }
+  summary(at: number, count: number): Reply | undefined {
+    if (!this.requested) return;
+    const open = this.tasks.filter((t) => !t.archived && !t.completed);
+    const due = open.filter((t) => t.due !== null && t.due <= at).length;
+    const stars = open.filter((t) => t.starred).length;
+    const saved = count ? 'Saved ' + count + (count === 1 ? ' task. ' : ' tasks. ') : '';
+    const speech =
+      saved +
+      'Since tracking began in this chat, ' +
+      open.length +
+      ' open, ' +
+      due +
+      ' due now, ' +
+      stars +
+      ' starred.';
+    const notes = this.notes.slice(0, 4);
+    if (this.notes.length > 4) notes.push('More updates in Today.');
+    if (this.list) {
+      notes.push(...open.slice(0, 5).map(line));
+      if (open.length > 5) notes.push('Showing the latest five. See Today for the rest.');
+    }
+    return {
+      voice: this.voice,
+      speech,
+      text: [speech, ...notes, this.showHelp ? help : ''].filter(Boolean).join('\n').slice(0, 1000),
+    };
+  }
+}
