@@ -194,10 +194,32 @@ test('partial log, stalled log, gaps, and terminal pass are distinguished', () =
   assert.equal(a.status, 'complete');
   assert.equal(a.tested, 8700);
   assert.equal(a.candidateMisses, 29);
+  const insertRetry = (name: string, count = 1, run = 0) => {
+    const step = (state: string, id: number) =>
+      row(0, 'omega', {
+        step: name,
+        detail: 'workflow.step.' + state + ' · workflow_run_' + id + ' · unit test',
+      });
+    return text.replace(step('started', 0), step('started', 0) + step('retrying', run).repeat(count));
+  };
+  for (const step of ['inspect', 'review']) {
+    writeFileSync(path, insertRetry(step) + finish);
+    const recovered = audits(home, end)[0];
+    assert.equal(recovered.status, 'complete');
+    assert.equal(recovered.retries, 1);
+    assert.equal(recovered.tested, 8700);
+  }
   writeFileSync(path, text.replace(row(2, 'review', { review: 'fixture' }), '') + finish);
   assert.equal(audits(home, end)[0].status, 'interrupted');
   for (const changed of [
     text.replace('workflow_run_1 ', 'workflow_run_0 '),
+    insertRetry('review', 2),
+    insertRetry('review', 1, 1),
+    insertRetry('verify'),
+    text.replace(
+      row(0, 'omega', { step: 'review', detail: 'workflow.step.finished · workflow_run_0 · unit test' }),
+      row(0, 'review.finished'),
+    ),
     text.replace('inspect', 'missing'),
     text.replace('fixture', ''),
   ]) {

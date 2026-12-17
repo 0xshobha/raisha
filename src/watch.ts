@@ -46,6 +46,7 @@ async function audit(s: Shift, session: string, pass: number, log: Log) {
   log('baseline', measurements);
   let checked = false;
   const review = await runCrew({
+    audit: true,
     id,
     dir,
     question:

@@ -8,6 +8,7 @@ export interface Audit {
   last: string;
   passes: number;
   tested: number;
+  retries: number;
   originalMisses: number;
   candidateMisses: number;
   status: 'running' | 'stalled' | 'complete' | 'interrupted';
@@ -20,6 +21,7 @@ export interface Audit {
   }[];
 }
 
+const batchEvents = new Set(['baseline', 'investigation', 'verification', 'review']);
 const order = [
   'baseline',
   'input.started',
@@ -134,6 +136,7 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
     last: first.at,
     passes: 0,
     tested: 0,
+    retries: 0,
     originalMisses: 0,
     candidateMisses: 0,
     status: 'running',
@@ -153,6 +156,7 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
   )
     return reject();
   const used = new Set<string>();
+  let retried = false;
   let run = '',
     stage = 0;
   let baseline: LogRow | undefined;
@@ -181,7 +185,7 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
       if (row.event === 'omega') {
         const match =
           typeof row.detail === 'string' &&
-          /^workflow\.step\.(started|finished) · (workflow_run_[a-f0-9-]+) · /.exec(row.detail);
+          /^workflow\.step\.(started|finished|retrying) · (workflow_run_[a-f0-9-]+) · /.exec(row.detail);
         if (!match) return reject();
         if (!run) {
           run = match[2];
@@ -189,8 +193,20 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
           used.add(run);
         }
         if (run !== match[2]) return reject();
+        if (match[1] === 'retrying') {
+          if (
+            retried ||
+            (row.step !== 'inspect' && row.step !== 'review') ||
+            order[stage] !== row.step + '.finished'
+          )
+            return reject();
+          retried = true;
+          out.retries++;
+          continue;
+        }
+        retried = false;
         action = row.step + '.' + match[1];
-      }
+      } else if (!action || !batchEvents.has(action)) return reject();
       if (order[stage++] !== action) return reject();
     }
     if (row.event === 'baseline') {
@@ -231,7 +247,7 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
       stage = 0;
       run = '';
       baseline = undefined;
-      out.intervals.push(pending);
+      out.intervals.push({ ...pending, at: row.at });
       out.passes++;
       out.tested += 300;
       out.originalMisses += pending.original;

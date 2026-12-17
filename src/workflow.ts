@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import {
   type AgentWorkflowCheckpoint,
   agent,
+  isModelStreamInterruptedError,
   tool,
   createOmega,
   createProviderFromModel,
@@ -16,6 +17,7 @@ import {
 
 export async function runCrew(opts: {
   id: string;
+  audit?: boolean;
   signal?: AbortSignal;
   dir: string;
   question: string;
@@ -58,17 +60,23 @@ export async function runCrew(opts: {
     tools: [check],
   });
 
+  // Only a watch can repeat a tool-free model step. Verification runs once.
+  const retry = opts.audit
+    ? { maxAttempts: 2, backoffMs: 2000, retryOn: isModelStreamInterruptedError }
+    : undefined;
   const plan = defineWorkflow({
     name: 'raisha',
     steps: [
       inputStep(),
       agentStep('inspect', investigator, {
+        retry,
         input: 'Report {{input.question}}. Evidence {{input.evidence}}',
       }),
       toolStep('verify', check, {
         arguments: { assessment: '{{nodes.inspect.content}}' },
       }),
       agentStep('review', reviewer, {
+        retry,
         input: 'Assessment {{nodes.inspect.content}}. Results {{nodes.verify.content}}',
       }),
       outputStep('final', { inputFrom: 'nodes.review.content' }),
