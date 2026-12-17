@@ -87,7 +87,7 @@ const SlackHistorySchema = z.object({
 });
 
 export type ChatConfig = { token: string; owner: string; channel: string };
-type Batch = { items: { id: string; text: string; sent?: number }[]; cursor: string };
+type Batch = { more?: boolean; items: { id: string; text: string; sent?: number }[]; cursor: string };
 export function validateChat(kind: 'telegram' | 'slack' | 'discord', cfg: ChatConfig) {
   validateToken(kind, cfg.token);
   if (kind === 'slack') {
@@ -345,10 +345,12 @@ async function readSlack(cfg: ChatConfig, cursor: string, read: Reader): Promise
     if (m.user === owner && !m.bot_id && !m.subtype && m.type === 'message' && m.text?.trim())
       items.push({ id: m.ts, text: m.text });
   }
+  // Each page arrives newest first. The agenda stacks pages until this window is complete.
+  items.reverse();
   // Start with only the most recent page on first connection.
   if (oldest && (history.has_more || history.response_metadata?.next_cursor)) {
     if (!minimum || minimum === before) throw Error('Slack pagination stalled');
-    return { items, cursor: [oldest, newest, minimum].join('|') };
+    return { items, more: true, cursor: [oldest, newest, minimum].join('|') };
   }
   return { items, cursor: newest === '0.000000' ? '' : newest };
 }

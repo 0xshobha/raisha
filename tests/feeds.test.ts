@@ -267,8 +267,8 @@ test('Slack imports a burst over successive polls before advancing its timestamp
   assert.equal(new URL(calls[3].url).searchParams.get('oldest'), '10.000000');
   assert.equal(new URL(calls[3].url).searchParams.get('latest'), '16.000000');
   assert.deepEqual(
-    [...a.items, ...b.items].map((m) => m.text),
-    ['Task 19', 'Task 16', 'Task 14', 'Task 12'],
+    [...b.items, ...a.items].map((m) => m.text),
+    ['Task 12', 'Task 14', 'Task 16', 'Task 19'],
   );
   assert.equal(b.cursor, '19.000000');
   assert.equal((await readChat('slack', cfg, '', send)).cursor, '19.000000');

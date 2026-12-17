@@ -225,12 +225,23 @@ export class Connections {
     signal.throwIfAborted();
     if (this.read(feed) !== raw) throw Error('Account changed');
   }
-  async poll(feed: Feed, previous?: { cursor: string; bound: string }, signal?: AbortSignal) {
+  async poll(
+    feed: Feed,
+    previous?: { cursor: string; bound: string; draining?: boolean },
+    signal?: AbortSignal,
+  ) {
     const send = inboxTransport(this.send, signal);
     const raw = this.read(feed),
       cfg = JSON.parse(raw);
     const bound = digest(feed + raw);
     const cursor = previous?.bound === bound ? previous.cursor : '';
+    // A large saved window can take several passes. Recheck the live DM before using it.
+    if (feed === 'slack' && previous?.bound === bound && previous.draining) {
+      await verifyChat('slack', chat.parse(cfg), send);
+      signal?.throwIfAborted();
+      if (this.read(feed) !== raw) throw Error('Account changed');
+      return { cursor, bound, items: [], more: false };
+    }
     const result =
       feed === 'gmail'
         ? {
@@ -250,6 +261,7 @@ export class Connections {
         : [cfg.channel, cfg.owner, feed === 'telegram' ? cfg.token.split(':')[0] : ''].join('-');
     return {
       cursor: result.cursor,
+      ...('more' in result && result.more ? { more: true } : {}),
       bound,
       items: result.items.map((m): { id: string; text: string; sent?: number } => ({
         id: digest(JSON.stringify([feed, scope, m.id])),

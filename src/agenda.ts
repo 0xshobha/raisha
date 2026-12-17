@@ -73,7 +73,7 @@ type State = {
   tasks: Task[];
   history: Entry[];
   jobs: Record<Job, Routine>;
-  previous: Partial<Record<Feed, { cursor: string; bound: string }>>;
+  previous: Partial<Record<Feed, { cursor: string; bound: string; draining?: boolean }>>;
   protected: boolean;
   digest?: string;
   verifiedChat?: string;
@@ -234,6 +234,7 @@ export class Agenda {
     this.db.exec(
       'PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS agenda(id INTEGER PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS dmTasks(task TEXT PRIMARY KEY, bound TEXT); CREATE TABLE IF NOT EXISTS alerts(task TEXT, due INTEGER, batch TEXT, at INTEGER, receipt TEXT, PRIMARY KEY(task,due)); CREATE INDEX IF NOT EXISTS alertBatch ON alerts(batch);',
     );
+    this.db.exec('CREATE TABLE IF NOT EXISTS slackPages(id INTEGER PRIMARY KEY, items TEXT NOT NULL)');
     this.db.prepare('INSERT OR IGNORE INTO agenda VALUES (1,?)').run(JSON.stringify(initial(this.clock())));
   }
   private state(): State {
@@ -319,6 +320,7 @@ export class Agenda {
         delete s.alertChat;
         delete s.verifiedChat;
       }
+      if (feed === 'slack') this.db.exec('DELETE FROM slackPages');
       delete s.previous[feed];
       s.jobs[feed] = routine(this.clock(), s.jobs[feed].period);
     });
@@ -517,15 +519,36 @@ export class Agenda {
     );
     return s.tasks.filter((t) => ids.has(t.id));
   }
+  // Only one Slack DM can be connected. Queue changes and the cursor commit with the task edits.
+  private slackWindow(batch: NonNullable<Result['batch']>) {
+    if (batch.more) {
+      if (batch.items.length)
+        this.db.prepare('INSERT INTO slackPages(items) VALUES (?)').run(JSON.stringify(batch.items));
+      return;
+    }
+    // Read newest row first (oldest messages), bounding work even after a long outage.
+    const pages = this.db.prepare('SELECT id,items FROM slackPages ORDER BY id DESC LIMIT 6').all();
+    const remove = this.db.prepare('DELETE FROM slackPages WHERE id=?');
+    for (const page of pages.slice(0, 5)) {
+      batch.items.push(...JSON.parse(String(page.items)));
+      remove.run(page.id);
+    }
+    return pages.length > 5;
+  }
   private saveBatch(s: State, kind: Feed, batch: NonNullable<Result['batch']>, at: number, id: string) {
     const j = s.jobs[kind];
     const { cursor, bound, items } = batch;
     let count = 0;
     if (s.previous[kind]?.bound !== bound) {
+      if (kind === 'slack') this.db.exec('DELETE FROM slackPages');
       delete j.repliesSince;
       delete j.replyId;
       delete j.replyStatus;
     }
+    const draining = kind === 'slack' ? this.slackWindow(batch) : false;
+    s.previous[kind] = { cursor, bound, draining };
+    if (draining === undefined)
+      return { detail: 'Catching up. Waiting for earlier Slack messages.', reply: undefined };
     const chat =
       j.repliesSince && kind !== 'gmail'
         ? new ChatBatch(this.chatTasks(s, bound), j.repliesSince, kind === 'telegram')
@@ -560,8 +583,11 @@ export class Agenda {
       }
       if (items.some((m) => m.text)) s.verifiedChat = bound;
     }
-    s.previous[kind] = { cursor, bound };
-    const detail = count + ' new ' + (count === 1 ? 'task' : 'tasks');
+    const detail =
+      count +
+      ' new ' +
+      (count === 1 ? 'task' : 'tasks') +
+      (draining ? ' · More Slack messages queued' : '');
 
     return { detail, reply };
   }

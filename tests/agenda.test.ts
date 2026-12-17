@@ -872,3 +872,149 @@ test('advice expires across concurrent edits, deadlines, failed refreshes and th
   assert.equal(advice().result, undefined);
   assert.match(advice().error!, /unavailable/);
 });
+
+function slackQueue(name: string) {
+  const dir = join(home, name);
+  let at = 100000;
+  let recipient = 'U42';
+  const requests: URLSearchParams[] = [];
+  const history: Response[] = [];
+  const replies: string[] = [];
+  const vault = new Connections(join(dir, 'vault'), async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('auth.test')) return Response.json({ ok: true, bot_id: 'B77' });
+    if (url.pathname.endsWith('info'))
+      return Response.json({ ok: true, channel: { id: 'D77', user: recipient, is_im: true } });
+    requests.push(url.searchParams);
+    return history.shift() ?? new Response(null, { status: 500 });
+  });
+  const connect = () =>
+    vault.connect('slack', { channel: 'D77', owner: 'U42', token: 'xoxb-test-only' }, '');
+  connect();
+  vault.reply = async (_feed, _bound, text) => {
+    replies.push(text);
+  };
+  const create = () => new Agenda(dir, vault, undefined, () => at);
+  let a = create();
+  const run = () => a.apply(job('slack'));
+  return {
+    run,
+    requests,
+    replies,
+    history,
+    page(more: boolean, ...messages: [number, string][]) {
+      history.push(
+        Response.json({
+          ok: true,
+          has_more: more,
+          messages: messages.map(([n, text]) => ({
+            ts: n + '.000000',
+            text,
+            type: 'message',
+            user: 'U42',
+          })),
+        }),
+      );
+      return run();
+    },
+    restart() {
+      a.close();
+      a = create();
+    },
+    later() {
+      at += 300000;
+    },
+    reconnect() {
+      a.disconnect('slack');
+      connect();
+    },
+    revoke() {
+      recipient = 'U99';
+    },
+    get app() {
+      return a;
+    },
+  };
+}
+
+test('Slack waits for older commands across restart and backoff, then replies once in send order', async (t) => {
+  const q = slackQueue('slack-ordered');
+  t.after(() => q.app.close());
+  await q.page(false, [101, 'First']);
+  await q.app.apply({ action: 'replies', feed: 'slack', enable: true });
+  await q.page(false, [102, 'Target']);
+  const ref = q.replies[0].match(/([a-f0-9]{8}) ·/)![1];
+  await q.page(true, [107, 'Newest private task'], [106, '!done ' + ref]);
+  assert.equal(q.replies.length, 1);
+  assert.match(q.app.view().jobs.slack.result!, /Catching up/);
+  assert.doesNotMatch(JSON.stringify(q.app.view()), /Newest private task/);
+  q.restart();
+  q.history.push(new Response(null, { status: 429, headers: { 'Retry-After': '300' } }));
+  await q.run();
+  q.restart();
+  await assert.rejects(q.run(), /temporarily/);
+  q.later();
+  await q.page(false, [105, 'Earlier private task'], [104, '!star ' + ref]);
+  assert.equal(q.requests.at(-1)!.get('latest'), '106.000000');
+  assert.equal(q.replies.length, 2);
+  assert.match(q.replies[1], /Starred[\s\S]*No matching open task/);
+  assert.doesNotMatch(q.replies[1], /private task/);
+  const tasks = q.app.view().tasks;
+  assert.deepEqual(
+    tasks.map((t) => t.title),
+    ['Newest private task', 'Earlier private task', 'Target', 'First'],
+  );
+  assert.equal(tasks[2].starred, true);
+  assert.equal(tasks[2].completed, null);
+  q.restart();
+  await q.page(false);
+  assert.equal(q.requests.at(-1)!.get('oldest'), '107.000000');
+  assert.equal(q.replies.length, 2);
+});
+
+test('Slack drains long windows in bounded batches and checks the recipient before resuming', async (t) => {
+  const q = slackQueue('slack-drain');
+  t.after(() => q.app.close());
+  await q.page(false, [101, 'First']);
+  for (let n = 109; n > 102; n--) await q.page(true, [n, String(n)]);
+  await q.page(false, [102, '102']);
+  assert.deepEqual(
+    q.app.view().tasks.map((t) => t.title),
+    ['107', '106', '105', '104', '103', '102', 'First'],
+  );
+  assert.match(q.app.view().jobs.slack.result!, /queued/);
+  q.restart();
+  await q.run();
+  assert.equal(q.requests.length, 9);
+  assert.equal(q.app.view().tasks[0].title, '109');
+  await q.page(true, [120, 'Private']);
+  await q.page(false, [110, 'Next']);
+  assert.equal(q.requests.at(-2)!.get('oldest'), '109.000000');
+  for (let n = 130; n > 123; n--) await q.page(true, [n, String(n)]);
+  await q.page(false, [122, '122']);
+  q.revoke();
+  await q.run();
+  assert.match(q.app.view().jobs.slack.error!, /recipient|selected DM/);
+  assert.ok(!q.app.view().tasks.some((t) => t.title === '130'));
+});
+
+test('Slack disconnect forgets a partial page even if the same account reconnects', async (t) => {
+  const q = slackQueue('slack-disconnect');
+  t.after(() => q.app.close());
+  await q.page(false, [101, 'Original']);
+  await q.page(true, [104, 'Pending']);
+  q.reconnect();
+  await q.page(false, [105, 'New']);
+  assert.deepEqual(
+    q.app.view().tasks.map((t) => t.title),
+    ['New', 'Original'],
+  );
+  const db = new DatabaseSync(join(home, 'slack-disconnect', 'personal', 'agenda.sqlite'), {
+    readOnly: true,
+  });
+  try {
+    assert.equal(db.prepare('SELECT count(*) AS n FROM slackPages').get()!.n, 0);
+  } finally {
+    db.close();
+  }
+});
