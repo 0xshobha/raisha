@@ -7,6 +7,9 @@ import { Changes } from '../src/Changes.tsx';
 import { Activity } from '../src/Activity.tsx';
 import Brief from '../src/Brief.tsx';
 import { Composer } from '../src/Composer.tsx';
+import { InboxSources } from '../src/InboxSources.tsx';
+import { Routines } from '../src/Routines.tsx';
+import type { AgendaView } from '../src/agenda-types.ts';
 import type { Shift } from '../src/store.ts';
 import type { Workspace } from '../src/workspace.ts';
 
@@ -109,4 +112,62 @@ test('a follow-up cannot use a changed target and never inherits repair permissi
   assert.match(html, /aria-pressed="true"[^>]*>Local checks/);
   assert.match(html, /aria-pressed="false"[^>]*>Propose a fix/);
   assert.match(html, /disabled="">Start shift/);
+});
+
+function inboxView(): AgendaView {
+  const off = { enabled: false, next: 0, period: 15, failures: 0 };
+  return {
+    beat: 0,
+    tasks: [],
+    history: [],
+    vault: true,
+    paired: true,
+    model: false,
+    desktopSaved: false,
+    alerts: { enabled: false, verified: false },
+    connected: { gmail: false, discord: true, slack: false, telegram: false },
+    jobs: {
+      gmail: off,
+      slack: off,
+      telegram: off,
+      check: off,
+      plan: off,
+      brief: off,
+      discord: { ...off, enabled: true, period: 5, next: Date.parse('2090-05-01T18:28:00Z') },
+    },
+  };
+}
+
+function inboxScreens(view: AgendaView) {
+  const props = { view, busy: false, submit: async () => false };
+  return [InboxSources, Routines].map((screen) => renderToStaticMarkup(createElement(screen, props)));
+}
+
+test('connections and routines respect the later provider deadline across midnight in India', () => {
+  const view = inboxView();
+  const job = view.jobs.discord;
+  job.retryAt = Date.parse('2090-05-01T18:36:00Z');
+  job.check = { at: job.next, error: 'Try again later.' };
+  const screens = inboxScreens(view);
+  assert.match(screens[0], /Auto-sync every 5 min/);
+  for (const html of screens) {
+    assert.match(html, /Next 2 May, 12:06:00 am IST/i);
+    assert.doesNotMatch(html, /Next 1 May/);
+  }
+  job.retryAt = job.next - 60000;
+  for (const html of inboxScreens(view)) assert.match(html, /Next 1 May, 11:58:00 pm IST/i);
+});
+
+test('a due, running or stopped import never advertises a stale next start', () => {
+  const view = inboxView();
+  const job = view.jobs.discord;
+  job.next = 1;
+  for (const html of inboxScreens(view)) assert.match(html, /Due now/);
+  job.lease = { id: 'running', until: Date.now() + 60000 };
+  for (const html of inboxScreens(view)) assert.doesNotMatch(html, /Due now|Next \d/);
+  delete job.lease;
+  job.enabled = false;
+  const [paused] = inboxScreens(view);
+  assert.doesNotMatch(paused, /Auto-sync|Due now|Next \d/);
+  assert.match(paused, /Sync every 5 min/);
 });

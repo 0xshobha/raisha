@@ -1,4 +1,4 @@
-import { defaultSchedule } from './agenda-types.ts';
+import { defaultSchedule, type Routine } from './agenda-types.ts';
 export const hour = 3600000,
   day = 24 * hour;
 export const ist = 5.5 * hour;
@@ -17,4 +17,23 @@ export function nextDaily(now: number, schedule = defaultSchedule) {
   if (next <= now) next += day;
   while (schedule.weekdays && weekend(next)) next += day;
   return next;
+}
+
+const routineClock = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
+export function routineTime(at: number) {
+  return routineClock.format(at) + ' IST';
+}
+
+export function nextRunLabel(job: Routine, now: number) {
+  if (!job.enabled || (job.lease && job.lease.until > now)) return '';
+  const at = Math.max(job.next, job.retryAt ?? 0);
+  return at <= now ? 'Due now' : 'Next ' + routineTime(at);
 }

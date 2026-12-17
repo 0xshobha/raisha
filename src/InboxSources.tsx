@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { nextRunLabel, routineTime } from './time.ts';
 import { Cloud, Mail, MessagesSquare, Send, Hash, KeyRound } from 'lucide-react';
 import { parseDesktop, parseDiscordChannel, parsePair } from './source-files.ts';
 import { feeds, names, type SlackMatch, type Feed, type AgendaView } from './agenda-types.ts';
@@ -391,8 +392,11 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
         const job = view.jobs[feed],
           configured = view.connected[feed];
         const staged = feed === 'gmail' && view.desktopSaved && !configured;
-        const active = !!job.lease && job.lease.until > Date.now();
-        const waiting = !!job.retryAt && job.retryAt > Date.now();
+        const now = Date.now();
+        const next = nextRunLabel(job, now);
+        const active = !!job.lease && job.lease.until > now;
+        const { retryAt } = job;
+        const waiting = !!retryAt && retryAt > now;
         const awaitingMessage = feed === 'telegram' && !view.alerts.verified;
         const Icon = { gmail: Mail, discord: MessagesSquare, telegram: Send, slack: Hash }[feed];
         return (
@@ -421,6 +425,12 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
               </small>
             </div>
             <p>{guides[feed]}</p>
+            {configured && job.enabled && (
+              <div className="routine-meta">
+                <span>Auto-sync every {job.period} min</span>
+                {next && <span>{next}</span>}
+              </div>
+            )}
             {configured && job.result && <p>Last import · {job.result}</p>}
             {configured && job.check && !active && (
               <p role="status" className={job.check.error ? 'routine-error' : 'connection-ok'}>
@@ -437,23 +447,10 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
                     : 'Importing in the background…'}
               </p>
             )}
-            {waiting && (
-              <p>
-                Retry available{' '}
-                {new Date(job.retryAt!).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
-              </p>
-            )}
+            {waiting && <p>Manual retry after {routineTime(retryAt)}</p>}
             {job.error && (
               <p role="status" className="routine-error">
-                Import status. {job.error}{' '}
-                {job.enabled &&
-                  !active &&
-                  Math.max(job.next, job.retryAt ?? 0) > Date.now() &&
-                  'Retry scheduled for ' +
-                    new Date(Math.max(job.next, job.retryAt ?? 0)).toLocaleString('en-IN', {
-                      timeZone: 'Asia/Kolkata',
-                    }) +
-                    ' IST.'}
+                Import status. {job.error}
               </p>
             )}
             {configured && feed === 'telegram' && view.paired && (

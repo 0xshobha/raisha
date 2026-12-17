@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { nextRunLabel, routineTime } from './time.ts';
 import { names, feeds, defaultSchedule, type AgendaView, type Feed } from './agenda-types.ts';
 
 type Submit = (data: object) => Promise<boolean>;
@@ -63,17 +64,7 @@ export function Routines({ view, submit, busy }: { view: AgendaView; submit: Sub
         const isFeed = feeds.some((f) => f === kind);
         if (isFeed && !view.connected[kind as Feed]) return null;
         const name = names[kind];
-        const formatTime = (ts?: number) => {
-          if (!ts) return 'Never';
-          return new Date(ts).toLocaleString('en-IN', {
-            timeZone: 'Asia/Kolkata',
-            day: 'numeric',
-            month: 'short',
-            hour: '2-digit',
-            minute: '2-digit',
-          });
-        };
-
+        const now = Date.now();
         const isBrief = kind === 'brief';
         const isPlan = kind === 'plan';
         const isCheck = kind === 'check';
@@ -90,9 +81,10 @@ export function Routines({ view, submit, busy }: { view: AgendaView; submit: Sub
         }
 
         const schedule = job.schedule ?? defaultSchedule;
-        const nextRun = job.enabled ? formatTime(job.next) : null;
-        const isPending = !!job.lease && job.lease.until > Date.now();
-        const waiting = !!job.retryAt && job.retryAt > Date.now();
+        const nextRun = nextRunLabel(job, now);
+        const isPending = !!job.lease && job.lease.until > now;
+        const { retryAt } = job;
+        const waiting = !!retryAt && retryAt > now;
         const verify = kind === 'telegram' && !view.alerts.verified;
 
         return (
@@ -103,10 +95,10 @@ export function Routines({ view, submit, busy }: { view: AgendaView; submit: Sub
             </div>
             <div className="routine-meta">
               <span>{job.enabled ? 'On' : 'Off'}</span>
-              {job.finished && <span>Last success {formatTime(job.finished)}</span>}
-              {nextRun && <span>Next {nextRun} IST</span>}
+              {job.finished && <span>Last success {routineTime(job.finished)}</span>}
+              {nextRun && <span>{nextRun}</span>}
               {isPending && <span>{job.lease?.cancelled ? 'Stopping…' : 'Running…'}</span>}
-              {waiting && <span>Retry after {formatTime(job.retryAt)} IST</span>}
+              {waiting && <span>Manual retry after {routineTime(retryAt)}</span>}
             </div>
             {(isPlan || isBrief) && (
               <RoutineTime
