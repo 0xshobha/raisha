@@ -88,7 +88,7 @@ export class ChatBatch {
     this.tasks.unshift(task);
     if (task.created >= this.since) this.notes.push(line(task));
   }
-  summary(at: number, count: number): Reply | undefined {
+  summary(at: number, count: number, partial = false): Reply | undefined {
     if (!this.requested) return;
     const open = this.tasks.filter((t) => !t.archived && !t.completed);
     const due = open.filter((t) => t.due !== null && t.due <= at).length;
@@ -103,6 +103,7 @@ export class ChatBatch {
       ' due now, ' +
       stars +
       ' starred.';
+    if (partial) speech += ' More messages may be waiting for the next sync.';
     const notes = this.notes.slice(0, 4);
     if (this.notes.length > 4) notes.push('More updates in Today.');
     if (this.planning) {

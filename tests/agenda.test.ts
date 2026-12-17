@@ -1107,3 +1107,30 @@ test('a failed inbox leaves a partial morning report without bypassing provider 
   assert.doesNotMatch(report, /Private provider error/);
   assert.equal(calls, 1);
 });
+
+test('Slack catches up after an empty initial DM without skipping older pages across restart', async (t) => {
+  const q = slackQueue('first-empty');
+  t.after(() => q.app.close());
+  await q.page(false);
+  await q.app.apply({ action: 'replies', feed: 'slack', enable: true });
+  q.restart();
+  await q.page(true, [105, 'Fifth'], [106, 'Sixth']);
+  assert.equal(q.app.view().tasks.length, 0);
+  assert.equal(q.replies.length, 0);
+  q.restart();
+  await q.page(true, [104, 'Fourth'], [103, 'Third']);
+  assert.equal(q.requests.at(-1)!.get('latest'), '105.000000');
+  assert.equal(q.requests.at(-1)!.get('oldest'), null);
+  q.restart();
+  await q.page(false, [101, 'First'], [102, 'Second']);
+  assert.equal(q.requests.at(-1)!.get('latest'), '103.000000');
+  assert.deepEqual(
+    q.app.view().tasks.map((t) => t.title),
+    ['Sixth', 'Fifth', 'Fourth', 'Third', 'Second', 'First'],
+  );
+  assert.equal(q.replies.length, 1);
+  assert.match(q.replies[0], /Saved 6 tasks/);
+  await q.page(false);
+  assert.equal(q.requests.at(-1)!.get('oldest'), '106.000000');
+  assert.equal(q.replies.length, 1);
+});

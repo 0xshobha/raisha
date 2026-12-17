@@ -628,3 +628,27 @@ test('an empty Slack DM never sends a placeholder timestamp to the history API',
     { kind: 'configuration' },
   );
 });
+
+test('full Telegram and Discord pages preserve numeric order and flag possible remaining messages', async () => {
+  const result = Array.from({ length: 100 }, (_, i) => ({ update_id: 109 - i, message }));
+  const telegram = await readChat('telegram', tg, '10', queue(bot, { ok: true, result }).send);
+  assert.equal(telegram.items[0].id, '10');
+  assert.equal(telegram.cursor, '110');
+  assert.equal(telegram.more, true);
+  const cfg = { token: 'test-only', owner: '17', channel: '77' };
+  const channel = { id: cfg.channel, type: 1, recipients: [{ id: cfg.owner }] };
+  const base = 999999999999999999n;
+  const messages = Array.from({ length: 50 }, (_, i) => ({
+    id: String(base + BigInt(i)),
+    channel_id: '77',
+    author: { id: '17' },
+    content: 'message',
+  }));
+  const page = await readChat('discord', cfg, String(base - 1n), queue(channel, messages).send);
+  assert.deepEqual(
+    page.items.map((m) => m.id),
+    messages.map((m) => m.id),
+  );
+  assert.equal(page.more, true);
+  assert.equal(page.cursor, messages[49].id);
+});

@@ -94,7 +94,10 @@ function incompleteImports(s: State, now: number) {
     const job = s.jobs[feed];
     if (job.error || importing(job, now)) return true;
     if (job.enabled && job.next <= now && (job.retryAt ?? 0) > now) return true;
-    return feed === 'slack' && !!s.previous.slack && s.previous.slack.draining !== false;
+    const previous = s.previous[feed];
+    return (
+      !!previous && (previous.draining === true || (feed === 'slack' && previous.draining === undefined))
+    );
   });
   return pending.length
     ? 'Incomplete imports · ' + pending.map((f) => names[f]).join(', ') + '. Check Connections'
@@ -586,7 +589,7 @@ export class Agenda {
       delete j.replyId;
       delete j.replyStatus;
     }
-    const draining = kind === 'slack' ? this.slackWindow(batch) : false;
+    const draining = kind === 'slack' ? this.slackWindow(batch) : !!batch.more;
     s.previous[kind] = { cursor, bound, draining };
     if (draining === undefined)
       return { detail: 'Catching up. Waiting for earlier Slack messages.', reply: undefined };
@@ -612,7 +615,7 @@ export class Agenda {
       }
     }
     checkCapacity(s, 0);
-    const reply = chat?.summary(at, count);
+    const reply = chat?.summary(at, count, draining);
     if (reply) {
       j.replyId = id;
       j.replyStatus = unconfirmed;
@@ -624,12 +627,11 @@ export class Agenda {
       }
       if (items.some((m) => m.text)) s.verifiedChat = bound;
     }
-    const detail =
-      count +
-      ' new ' +
-      (count === 1 ? 'task' : 'tasks') +
-      (draining ? ' · More Slack messages queued' : '');
-
+    let detail = count + ' new ' + (count === 1 ? 'task' : 'tasks');
+    if (draining) {
+      detail +=
+        kind === 'slack' ? ' · More Slack messages queued' : ' · Full page. More messages may be waiting.';
+    }
     return { detail, reply };
   }
   private async respond(feed: Bot, bound: string, id: string, reply: Reply) {

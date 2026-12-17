@@ -234,7 +234,9 @@ export class Connections {
     const raw = this.read(feed),
       cfg = JSON.parse(raw);
     const bound = digest(feed + raw);
-    const cursor = previous?.bound === bound ? previous.cursor : '';
+    // An empty first Slack import still opens a window. Only a new binding uses the recent-page limit.
+    const emptyCursor = feed === 'slack' ? '0.000000' : '';
+    const cursor = previous?.bound === bound ? previous.cursor || emptyCursor : '';
     // A large saved window can take several passes. Recheck the live DM before using it.
     if (feed === 'slack' && previous?.bound === bound && previous.draining) {
       await verifyChat('slack', chat.parse(cfg), send);

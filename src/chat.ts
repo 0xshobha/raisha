@@ -88,6 +88,12 @@ const SlackHistorySchema = z.object({
 
 export type ChatConfig = { token: string; owner: string; channel: string };
 type Batch = { more?: boolean; items: { id: string; text: string; sent?: number }[]; cursor: string };
+// Preserve exact ordering for Discord snowflakes and Slack microsecond timestamps.
+function chronological(items: Batch['items']) {
+  const value = (id: string) => BigInt(id.replace('.', ''));
+  return items.sort((a, b) => Number(value(a.id) - value(b.id)));
+}
+
 export function validateChat(kind: 'telegram' | 'slack' | 'discord', cfg: ChatConfig) {
   validateToken(kind, cfg.token);
   if (kind === 'slack') {
@@ -297,7 +303,11 @@ export async function readChat(
     }
     // A first poll must prove the configured owner before acknowledging updates.
     if (!cursor && !items.length) throw new InboxFault(list.result.length === 100 ? 'backlog' : 'waiting');
-    return { items, cursor: String(next) };
+    return {
+      items: chronological(items),
+      cursor: String(next),
+      ...(list.result.length === 100 ? { more: true } : {}),
+    };
   }
   if (kind === 'discord') {
     const base = await discordDm(cfg, read);
@@ -315,10 +325,13 @@ export async function readChat(
       if (m.author.id === owner && !m.author.bot && m.content.trim())
         items.push({ id: m.id, text: m.content });
     }
-    // Discord returns newest first. The agenda prepends each task, so insert the oldest first.
-    items.reverse();
+
     // Only the first read requests recent history. An empty first page still starts forward paging.
-    return { items, cursor: String(newest) };
+    return {
+      items: chronological(items),
+      cursor: String(newest),
+      ...(cursor && list.length === 50 ? { more: true } : {}),
+    };
   }
   return readSlack(cfg, cursor, read);
 }
@@ -345,10 +358,9 @@ async function readSlack(cfg: ChatConfig, cursor: string, read: Reader): Promise
     if (m.user === owner && !m.bot_id && !m.subtype && m.type === 'message' && m.text?.trim())
       items.push({ id: m.ts, text: m.text });
   }
-  // Each page arrives newest first. The agenda stacks pages until this window is complete.
-  items.reverse();
+  chronological(items);
   // Start with only the most recent page on first connection.
-  if (oldest && (history.has_more || history.response_metadata?.next_cursor)) {
+  if (cursor && (history.has_more || history.response_metadata?.next_cursor)) {
     if (!minimum || minimum === before) throw Error('Slack pagination stalled');
     return { items, more: true, cursor: [oldest, newest, minimum].join('|') };
   }

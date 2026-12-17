@@ -246,3 +246,64 @@ test('a stopped worker reports an uncertain reply on restart and never resends t
   assert.equal(a.view().tasks.length, 1);
   assert.equal(calls, 1);
 });
+
+test('Telegram applies the oldest valid action first and clears a partial briefing only after catch-up', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'telegram-pages-'));
+  const offsets: string[] = [];
+  const row = (id: number, text: string) => ({
+    update_id: id,
+    message: {
+      message_id: id,
+      date: 12,
+      chat: { id: 123, type: 'private' },
+      from: { id: 123, is_bot: false },
+      text,
+    },
+  });
+  let page: unknown[] = [row(1, 'First')];
+  const vault = new Connections(join(dir, 'vault'), async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('getMe'))
+      return Response.json({ ok: true, result: { id: 123, is_bot: true } });
+    assert.ok(url.pathname.endsWith('getUpdates'));
+    offsets.push(url.searchParams.get('offset')!);
+    return Response.json({ ok: true, result: page });
+  });
+  vault.connect('telegram', tg, '');
+  const responses: string[] = [];
+  vault.reply = async (_kind, _bound, text) => {
+    responses.push(text);
+  };
+  const open = () => new Agenda(dir, vault, undefined, () => 11000);
+  let app = open();
+  t.after(() => {
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const run = (job = 'telegram') => app.apply({ action: 'routine', job, op: 'run' });
+  await run();
+  await app.apply({ action: 'replies', feed: 'telegram', enable: true });
+  page = [row(2, 'Private second task')];
+  await run();
+  const ref = responses[0].match(/([a-f0-9]{8}) ·/)![1];
+  page = [
+    row(4, '!done ' + ref),
+    row(3, '!star ' + ref),
+    ...Array.from({ length: 98 }, (_, i) => ({ update_id: 5 + i })),
+  ];
+  await run();
+  assert.match(responses[1], /More messages may be waiting.*\nStarred[\s\S]*No matching/);
+  assert.equal(app.view().tasks[0].starred, true);
+  assert.equal(app.view().tasks[0].completed, null);
+  app.close();
+  app = open();
+  await run('brief');
+  assert.match(app.view().jobs.brief.result!, /Incomplete imports.*Telegram/);
+  page = [row(103, '!brief')];
+  await run();
+  await run('brief');
+  assert.doesNotMatch(app.view().jobs.brief.result!, /Incomplete imports/);
+  assert.doesNotMatch(responses[2], /More messages|Private/);
+  assert.deepEqual(offsets, ['0', '2', '3', '103']);
+  assert.equal(responses.length, 3);
+});
