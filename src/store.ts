@@ -8,6 +8,7 @@ import type { checkGate } from './gate.ts';
 export type Shift = {
   id: string;
   revision: string;
+  contractPath?: string;
   source: string;
   digest: string;
   invalid?: boolean;

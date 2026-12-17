@@ -59,20 +59,29 @@ export function target() {
   if (!files.has(config.source) || config.source.endsWith('.test.mjs'))
     throw new Error('Check the authorized source file.');
   let revision = '';
+  let contractPath: string | undefined;
   try {
     if (!git(dir, 'status', '--porcelain', '--untracked-files=all', '--', '.')) {
       git(dir, 'ls-files', '--error-unmatch', '--', ...files.keys());
+      contractPath = git(dir, 'rev-parse', '--show-prefix');
       revision = git(dir, 'rev-parse', 'HEAD');
     }
   } catch {
     /* A standalone folder has no verifiable Git revision. */
   }
-  return { files, config, revision, digest: digestOf(files), sample: dir === realpathSync('sample') };
+  return {
+    files,
+    config,
+    revision,
+    contractPath,
+    digest: digestOf(files),
+    sample: dir === realpathSync('sample'),
+  };
 }
 
 export function create(input: unknown): Shift {
   const request = assignment.parse(input);
-  const { files, config, revision, digest, sample } = target();
+  const { files, config, revision, contractPath, digest, sample } = target();
   if (request.parent && load(request.parent).digest !== digest)
     throw new Error('The target changed. Start a fresh assignment.');
   const id = randomBytes(8).toString('hex');
@@ -89,6 +98,7 @@ export function create(input: unknown): Shift {
     updatedAt: now,
     digest,
     revision,
+    contractPath,
     source: config.source,
     state: 'queued',
     events: [],

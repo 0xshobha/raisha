@@ -168,15 +168,16 @@ Leave the host awake. A separate crew checks 29 disjoint batches of 300 integer 
 
 ## Own inputs and cloud checks
 
-Set `RAISHA_TARGET` to a flat directory with a `contract.md`, `cases.json`, a self-contained ES module and a Node test. Follow [the example](sample/cases.json). Each case takes one finite number and expects one finite number. Use regular files up to 64 KiB each and reserve `regression.test.mjs` for Raisha. This version supports one module per assignment. The extended range audit and candidate commit check are specific to the included delivery contract.
+Set `RAISHA_TARGET` to a flat directory with a `contract.md`, `cases.json`, a self-contained ES module and a Node test. Follow [the example](sample/cases.json). Each case takes one finite number and expects one finite number. Use regular files up to 64 KiB each and reserve `regression.test.mjs` for Raisha. This version supports one module per assignment. The extended range audit is specific to the included delivery contract. Candidate checks also work for other supported modules in a tracked subdirectory. Keep the same `RAISHA_TARGET` when checking the proposal.
 
-Set `SONAR_PROJECT_KEY` to the key of the project you are reviewing. For [this repository](https://sonarcloud.io/project/overview?id=0xshobha_raisha), use `0xshobha_raisha`. If authentication is required, supply `SONAR_TOKEN` outside the checkout. The base check compares the latest main analysis with the recorded source revision. A green base does not approve a patch. For a separately reviewed sample commit already present locally and analyzed on a branch, run the gate command.
+Set `SONAR_PROJECT_KEY` to the key of the project you are reviewing. For [this repository](https://sonarcloud.io/project/overview?id=0xshobha_raisha), use `0xshobha_raisha`. If authentication is required, supply `SONAR_TOKEN` outside the checkout. The base check compares the latest main analysis with the recorded source revision. A green base does not approve a patch. Use a direct child of the recorded base commit with exactly the proposed module and new regression test. Run `preflight` on that local commit to reproduce the results without contacting SonarQube. Once the branch has been analyzed, run `gate` with the same revision.
 
 ```sh
+pnpm shift preflight <id> <40-character-commit-sha>
 pnpm shift gate <id> <40-character-commit-sha> <branch>
 ```
 
-The exact parent, changed paths, file modes, blob contents and patch hash must match before the cloud check. The CLI does not upload code or create a project.
+Both commands check the parent, changed paths, regular file modes, every original and proposed file, and the patch hash. They rerun measurements and the regression in the sandbox. A successful preflight leaves the cloud decision unchanged. The CLI does not upload code or create a project.
 
 ## Optional private delivery
 

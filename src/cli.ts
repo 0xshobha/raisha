@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { replay } from './replay.ts';
 import { briefing } from './briefing.ts';
 import { deliver } from './delivery.ts';
-import { verifyCandidate } from './candidate.ts';
+import { preflight, verifyCandidate } from './candidate.ts';
 import { create } from './assignment.ts';
 import { work, resetFailure } from './engine.ts';
 import { load } from './store.ts';
@@ -35,6 +35,10 @@ async function main() {
     console.log('Delivery confirmed. Receipt saved locally.');
     return;
   }
+  if (command === 'preflight' && arg && words.length === 1) {
+    console.log(JSON.stringify(preflight(arg, words[0]), null, 2));
+    return;
+  }
   if (command === 'gate' && arg && words.length === 2) {
     const shift = await verifyCandidate(arg, words[0], words[1]);
     console.log(shift.decision);
@@ -57,6 +61,10 @@ async function main() {
 }
 main().catch((error) => {
   if (error instanceof IssueError) console.error(error.message);
+  else if (command === 'preflight' || command === 'gate')
+    console.error(
+      'Could not verify the proposal. Check the shift ID, target, parent commit, exact file changes and sandbox tests.',
+    );
   else console.error('Check the shift state, contract folder and arguments. See README for usage.');
   process.exitCode = 1;
 });

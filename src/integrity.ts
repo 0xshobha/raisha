@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { measure, regression } from './probe.ts';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { digestOf } from './assignment.ts';
@@ -18,4 +20,22 @@ export function intact(s: Shift) {
   } catch {
     return false;
   }
+}
+
+export function reproduce(s: Shift) {
+  const before = join(folder(s.id), 'original'),
+    after = join(folder(s.id), 'candidate');
+  const baseline = measure(before),
+    candidate = measure(after),
+    proof = regression(before, after);
+  if (
+    !isDeepStrictEqual(baseline, s.baseline) ||
+    !isDeepStrictEqual(candidate, s.after) ||
+    !proof.red ||
+    !proof.green ||
+    !s.regression?.green ||
+    !s.regression.red
+  )
+    throw new Error('Measurements could not be reproduced.');
+  return { baseline, candidate };
 }

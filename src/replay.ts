@@ -1,10 +1,7 @@
-import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
-import { load, folder, lock, type Shift } from './store.ts';
-import { intact } from './integrity.ts';
+import { load, lock, type Shift } from './store.ts';
+import { intact, reproduce } from './integrity.ts';
 import { digestOf } from './assignment.ts';
 import { filesAt } from './repair.ts';
-import { measure, regression } from './probe.ts';
 import { voice } from './voice.ts';
 import { standalone } from './portable.ts';
 
@@ -28,20 +25,7 @@ export function reviewCopy(s: Shift): Shift {
     !intact(s)
   )
     throw new Error('A completed, intact sample proposal is required.');
-  const before = join(folder(s.id), 'original'),
-    after = join(folder(s.id), 'candidate');
-  const baseline = measure(before),
-    candidate = measure(after),
-    proof = regression(before, after);
-  if (
-    !isDeepStrictEqual(baseline, s.baseline) ||
-    !isDeepStrictEqual(candidate, s.after) ||
-    !proof.red ||
-    !proof.green ||
-    !s.regression?.green ||
-    !s.regression.red
-  )
-    throw new Error('Measurements could not be reproduced.');
+  const { baseline, candidate } = reproduce(s);
   // Only the authored sample diff, numeric observations and decision facts leave the workspace.
   const gate = s.gate && { state: s.gate.state, reason: s.gate.reason };
   const g = s.candidateGate;

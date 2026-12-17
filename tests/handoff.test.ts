@@ -1,7 +1,7 @@
 import { reviewCopy } from '../src/replay.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, cpSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, cpSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -113,9 +113,13 @@ test('accepts only a direct child with exactly the reviewed change and test', as
       case 'diff':
         return Buffer.from('M\0sample/estimate.mjs\0A\0sample/regression.test.mjs\0');
       case 'ls-tree':
-        return Buffer.from('100644 blob');
+        return Buffer.from(
+          readdirSync(args.at(-1)!.startsWith(sha) ? dir : base)
+            .map((name) => '100644 blob ' + 'd'.repeat(40) + '\t' + name + '\0')
+            .join(''),
+        );
       case 'cat-file':
-        return readFileSync(join(dir, args[2].split('/')[1]));
+        return readFileSync(join(args[2].startsWith(sha) ? dir : base, args[2].split('/')[1]));
       default:
         throw new Error('unexpected git action');
     }
