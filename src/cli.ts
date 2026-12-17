@@ -1,20 +1,40 @@
-import {create} from './assignment.ts';
-import {work} from './engine.ts';
-import {load} from './store.ts';
-import {watch} from './watch.ts';
+import { briefing } from './briefing.ts';
+import { deliver } from './delivery.ts';
+import { verifyCandidate } from './candidate.ts';
+import { create } from './assignment.ts';
+import { work, resetFailure } from './engine.ts';
+import { load } from './store.ts';
+import { watch } from './watch.ts';
 
-const [command,arg,...words]=process.argv.slice(2);
-async function main(){
-  if(command==='watch' && arg) return watch(arg);
-  if(command==='show' && arg) return console.log(JSON.stringify(load(arg),null,2));
-  if(command!=='resume' && command!=='run')throw new Error('Unknown command');
-  const s=command==='resume'?load(arg):create({mode:arg,question:words.join(' ')});
-  console.log('Shift',s.id);
-  const result=await work(s.id);
-  console.log(result.state,result.decision,result.review??result.failure??'');
-  if(result.state==='failed')process.exitCode=1;
+const [command, arg, ...words] = process.argv.slice(2);
+async function main() {
+  if (
+    command === 'deliver' &&
+    arg &&
+    (words[0] === 'telegram' || words[0] === 'slack') &&
+    words[1] === '--send'
+  ) {
+    await deliver(arg, words[0]);
+    console.log('Delivery confirmed. Receipt saved locally.');
+    return;
+  }
+  if (command === 'gate' && arg && words.length === 2) {
+    const shift = await verifyCandidate(arg, words[0], words[1]);
+    console.log(shift.decision);
+    if (shift.state !== 'review') process.exitCode = 1;
+    return;
+  }
+  if (command === 'watch' && arg) return watch(arg);
+  if (command === 'show' && arg) return console.log(JSON.stringify(load(arg), null, 2));
+  if (command !== 'resume' && command !== 'run') throw new Error('Unknown command');
+  const s = command === 'resume' ? load(arg) : create({ mode: arg, question: words.join(' ') });
+  if (command === 'resume' && s.state === 'failed') resetFailure(s.id);
+  console.log('Shift', s.id);
+  const result = await work(s.id);
+  console.log(result.state, briefing(result), result.failure ?? '');
+  if (result.state === 'failed') process.exitCode = 1;
 }
-main().catch(()=>{
+main().catch(() => {
   console.error('Check the shift state, contract folder and arguments. See README for usage.');
-  process.exitCode=1;
+  process.exitCode = 1;
 });

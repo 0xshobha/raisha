@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, cpSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { folder, save } from '../src/store.ts';
+import { create } from '../src/assignment.ts';
+import { deliver } from '../src/delivery.ts';
+import { briefing } from '../src/briefing.ts';
+import { matchesCandidate } from '../src/candidate.ts';
+import { patchDiff } from '../src/repair.ts';
+import { measure, regression } from '../src/probe.ts';
+
+process.env.RAISHA_HOME = mkdtempSync(join(tmpdir(), 'handoff-'));
+delete process.env.RAISHA_TARGET;
+test.after(() => rmSync(process.env.RAISHA_HOME!, { recursive: true, force: true }));
+function held() {
+  const s = create({ question: 'Private request text', mode: 'repair' });
+  s.review = 'Untrusted model statement';
+  s.decision = 'Needs review';
+  s.state = 'held';
+  s.baseline = measure('sample');
+  save(s);
+  return s;
+}
+
+test('the spoken handoff uses facts and excludes model speculation', () => {
+  const text = briefing(held());
+  assert.doesNotMatch(text, /Private|Untrusted/);
+  assert.match(text, /1800 seconds/);
+  assert.match(text, /2 of 7/);
+});
+test('Slack rejects public channels, confirms private channel once and stores no token', async () => {
+  const s = held();
+  process.env.SLACK_CHANNEL_ID = 'C123';
+  process.env.SLACK_BOT_TOKEN = 'test-only';
+  let calls = 0;
+  const send: typeof fetch = async (url, opts) => {
+    calls++;
+    assert.equal(url, 'https://slack.com/api/chat.postMessage');
+    assert.equal(opts?.redirect, 'error');
+    assert.doesNotMatch(String(opts?.body), /Private|Untrusted/);
+    return Response.json({ ok: true, ts: '55.1', channel: 'D123' });
+  };
+  await assert.rejects(deliver(s.id, 'slack', send));
+  process.env.SLACK_CHANNEL_ID = 'D123';
+  assert.equal(await deliver(s.id, 'slack', send), '55.1');
+  assert.equal(await deliver(s.id, 'slack', send), '55.1');
+  assert.equal(calls, 1);
+  assert.doesNotMatch(readFileSync(join(folder(s.id), 'slack.json'), 'utf8'), /test-only/);
+});
+test('ambiguous delivery never replays the request', async () => {
+  const s = held();
+  process.env.SLACK_CHANNEL_ID = 'D123';
+  process.env.SLACK_BOT_TOKEN = 'test-only';
+  let calls = 0;
+  const noReply: typeof fetch = async () => {
+    calls++;
+    throw new Error('offline');
+  };
+  await assert.rejects(deliver(s.id, 'slack', noReply), /uncertain/);
+  await assert.rejects(deliver(s.id, 'slack', noReply), /uncertain/);
+  assert.equal(calls, 1);
+});
+test('Telegram prepares an actual Ogg recording, checks recipient on simulated reply', async () => {
+  const s = held();
+  process.env.TELEGRAM_BOT_TOKEN = 'test-only';
+  process.env.TELEGRAM_CHAT_ID = '123';
+  const reply: typeof fetch = async (_, opts) => {
+    const form = opts?.body as FormData;
+    const bytes = await (form.get('voice') as Blob).arrayBuffer();
+    assert.equal(Buffer.from(bytes).subarray(0, 4).toString(), 'OggS');
+    assert.equal(form.get('chat_id'), '123');
+    return Response.json({ ok: true, result: { message_id: 1, chat: { id: 999 } } });
+  };
+  await assert.rejects(deliver(s.id, 'telegram', reply), /validation/);
+});
+test('accepts only a direct child with exactly the reviewed change and test', () => {
+  const s = held();
+  const base = join(folder(s.id), 'original'),
+    dir = join(folder(s.id), 'candidate');
+  cpSync(base, dir, { recursive: true });
+  writeFileSync(join(dir, 'estimate.mjs'), 'export const estimateMinutes = x=>Math.ceil(x/60);\n');
+  writeFileSync(
+    join(dir, 'regression.test.mjs'),
+    "import {estimateMinutes} from './estimate.mjs';import assert from 'node:assert/strict';assert.equal(estimateMinutes(60),1);\n",
+  );
+  s.patch = patchDiff(dir, base, s.source, 'regression.test.mjs');
+  s.hash = createHash('sha256').update(s.patch).digest('hex');
+  s.after = measure(dir);
+  s.regression = regression(base, dir);
+  s.revision = 'b'.repeat(40);
+  const sha = 'c'.repeat(40);
+  const git = (...args: string[]) => {
+    switch (args[0]) {
+      case 'rev-list':
+        return Buffer.from(sha + ' ' + s.revision);
+      case 'diff':
+        return Buffer.from('M\0sample/estimate.mjs\0A\0sample/regression.test.mjs\0');
+      case 'ls-tree':
+        return Buffer.from('100644 blob');
+      case 'cat-file':
+        return readFileSync(join(dir, args[2].split('/')[1]));
+      default:
+        throw new Error('unexpected git action');
+    }
+  };
+  assert.equal(matchesCandidate(s, sha, git), true);
+  assert.equal(matchesCandidate(s, s.revision, git), false);
+  assert.equal(
+    matchesCandidate(s, sha, (...args) => (args[0] === 'cat-file' ? Buffer.from('wrong') : git(...args))),
+    false,
+  );
+  assert.equal(
+    matchesCandidate(s, sha, (...args) => (args[0] === 'diff' ? Buffer.from('extra') : git(...args))),
+    false,
+  );
+});
