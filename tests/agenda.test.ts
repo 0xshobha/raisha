@@ -136,10 +136,11 @@ test('a lost worker lease expires and cannot overwrite the recovered batch', asy
   assert.equal(b.view().tasks.length, 1);
   b.close();
 });
-async function webAgenda(t: import('node:test').TestContext, name: string) {
+async function webAgenda(t: import('node:test').TestContext, name: string, withVault = true) {
   const dir = join(home, name, 'keys');
   process.env.RAISHA_HOME = join(home, name);
-  process.env.RAISHA_VAULT = dir;
+  if (withVault) process.env.RAISHA_VAULT = dir;
+  else delete process.env.RAISHA_VAULT;
   process.env.PORT = '4173';
   const { server } = await import('../src/server.ts');
   server.listen(0, '127.0.0.1');
@@ -191,9 +192,10 @@ test('the HTTP agenda requires pairing once connected and never returns a secret
   const link = {
     action: 'connect',
     feed: 'slack',
-    config: { owner: 'U42', channel: 'D17', token: 'testing-only' },
+    config: { owner: 'U42', channel: 'D17', token: 'xoxb-testing-only' },
   };
   assert.equal((await post(link)).code, 401);
+  assert.equal((await post({ action: 'verify', feed: 'discord' })).code, 401);
   assert.equal((await post({ action: 'alerts', enable: true })).code, 401);
   const key = readFileSync(join(dir, 'pair'), 'utf8');
   const { cookie } = await post({ action: 'pair', key });
@@ -382,6 +384,9 @@ test('pair, authorize, import all four feeds, retry, disconnect and relock over 
     'gmail.googleapis.com/gmail/v1/users/me/profile': profile,
     'gmail.googleapis.com/gmail/v1/users/me/messages': { messages: [{ id: mail.id, threadId: 'th' }] },
     'gmail.googleapis.com/gmail/v1/users/me/messages/a1': mail,
+    'api.telegram.org/bot123:dummy-only/getWebhookInfo': { ok: true, result: { url: '' } },
+    'discord.com/api/v10/users/@me': { bot: true },
+    'slack.com/api/auth.test': { ok: true, bot_id: 'B77' },
     'api.telegram.org/bot123:dummy-only/getMe': { ok: true, result: bot },
     'api.telegram.org/bot123:dummy-only/getUpdates': {
       ok: true,
@@ -403,6 +408,8 @@ test('pair, authorize, import all four feeds, retry, disconnect and relock over 
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
     const { host, pathname } = new URL(url);
     assert.equal(options.redirect, 'error');
+    if (new URL(url).searchParams.get('fields') === 'resultSizeEstimate')
+      return Response.json({ resultSizeEstimate: 1 });
     if (pathname.endsWith('history') && outages-- > 0) return new Response(null, { status: 429 });
     const payload = responses[host + pathname];
     assert.ok(payload);
@@ -427,9 +434,21 @@ test('pair, authorize, import all four feeds, retry, disconnect and relock over 
   assert.equal((await post(undefined, cookie, origin, callback)).location, '/#connections/failed');
   await connect('telegram', { channel: id, owner: id, token: '123:dummy-only' });
   await connect('discord', { channel, owner: id, token: 'dummy-only' });
-  await connect('slack', { channel: 'D88', owner, token: 'dummy-only' });
+  await connect('slack', { channel: 'D88', owner, token: 'xoxb-dummy-only' });
   const feeds = ['gmail', 'telegram', 'discord', 'slack'];
   const sync = async (feed: string) => JSON.parse((await post(job(feed), cookie)).body);
+  for (const feed of feeds) {
+    const res = await post({ action: 'verify', feed }, cookie);
+    assert.equal(res.code, 200);
+    assert.equal(JSON.parse(res.body).jobs[feed].lease.checking, true);
+    const view = JSON.parse((await post({ action: 'read' }, cookie)).body);
+    assert.ok(view.jobs[feed].check?.at);
+    assert.equal(view.jobs[feed].check.error, undefined);
+    assert.equal(view.jobs[feed].finished, undefined);
+    assert.equal(view.alerts.verified, false);
+    assert.deepEqual(view.tasks, []);
+    assert.doesNotMatch(JSON.stringify(view), /test-refresh|test-access|dummy-only|@example|test-only/);
+  }
   const failed = await sync('slack');
   assert.equal(failed.jobs.slack.failures, 1);
   for (const feed of feeds) {
@@ -543,6 +562,7 @@ test('Slack survives a long outage, honors a rate limit across restarts and paus
   let attempts = 0;
   const dir = join(home, 'slack-faults');
   const client = new Connections(join(dir, 'keys'), async (input) => {
+    if (String(input).includes('auth.test')) return Response.json({ ok: true, bot_id: 'B77' });
     if (String(input).includes('history')) return Response.json({ ok: true, messages: [] });
     attempts++;
     if (attempts === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '720' } });
@@ -552,7 +572,7 @@ test('Slack survives a long outage, honors a rate limit across restarts and paus
       return Response.json({ ok: true, channel: { id: 'D77', user: 'U42', is_im: true } });
     return Response.json({ ok: false, error: 'invalid_auth' });
   });
-  client.connect('slack', { channel: 'D77', owner: 'U42', token: 'test-only' }, '');
+  client.connect('slack', { channel: 'D77', owner: 'U42', token: 'xoxb-test-only' }, '');
   const create = () => new Agenda(dir, client, undefined, () => at);
   const first = create();
   await first.apply(job('slack', 'enable'));
@@ -671,4 +691,78 @@ test('a background inbox request leaves the browser free to lock and can be stop
   assert.equal(data.jobs.discord.lease, undefined);
   assert.equal(data.jobs.discord.failures, 0);
   assert.equal(data.tasks.length, 0);
+});
+
+test('a disconnect cancels an access check without publishing late results', async () => {
+  const pending = Promise.withResolvers<Response>();
+  let requestSignal: AbortSignal | null | undefined;
+  const vault = new Connections(join(home, 'keys-cancel'), async (_, init) => {
+    requestSignal = init?.signal;
+    return pending.promise;
+  });
+  vault.connect('telegram', { token: '123:dummy-only', owner: '45', channel: '45' }, '');
+  const a = new Agenda(join(home, 'cancel-access'), vault, undefined, now);
+  a.startCheck('telegram');
+  assert.throws(() => a.startImport('telegram'), /Already working/);
+  a.disconnect('telegram');
+  assert.equal(requestSignal?.aborted, true);
+  pending.resolve(Response.json({ ok: true, result: { id: 123, is_bot: true } }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(a.view().connected.telegram, false);
+  assert.equal(a.view().jobs.telegram.check, undefined);
+  assert.equal(a.view().jobs.telegram.lease, undefined);
+  a.close();
+});
+test('provider cooldown on connection tests survives restart without exposing errors or enabling imports', async () => {
+  const vault = new Connections(join(home, 'keys-rate'), async () =>
+    Response.json({ error: 'private' }, { status: 429, headers: { 'Retry-After': '300' } }),
+  );
+  vault.connect('discord', { token: 'dummy-only', owner: '45', channel: '46' }, '');
+  const create = () => new Agenda(join(home, 'test-backoff'), vault, undefined, now);
+  const a = create();
+  a.startCheck('discord');
+  await new Promise((resolve) => setImmediate(resolve));
+  a.close();
+  const b = create();
+  const j = b.view().jobs.discord;
+  assert.equal(j.retryAt, now() + 300000);
+  assert.match(j.check!.error!, /temporarily/);
+  assert.doesNotMatch(JSON.stringify(j), /private|dummy-only/);
+  assert.equal(j.enabled, false);
+  assert.throws(() => b.startCheck('discord'), /temporarily/);
+  assert.throws(() => b.startImport('discord'), /temporarily/);
+  b.close();
+});
+
+test('Google failures expose only a recovery category for a current paired state', async (t) => {
+  const { post, dir, origin } = await webAgenda(t, 'google-failure');
+  const key = readFileSync(join(dir, 'pair'), 'utf8');
+  const { cookie } = await post({ action: 'pair', key });
+  const config = {
+    id: 'desktop.apps.googleusercontent.com',
+    secret: 'test-only',
+    email: 'test@example.org',
+  };
+  for (const [error, reason] of [
+    ['access_denied', 'consent'],
+    ['temporarily_unavailable', 'temporary'],
+    ['invalid_request', 'configuration'],
+  ]) {
+    const login = await post({ action: 'connect', feed: 'gmail', config }, cookie);
+    const state = new URL(JSON.parse(login.body).url).searchParams.get('state');
+    const path = '/connect/google?state=' + state + '&error=' + error + '&error_description=private';
+    const res = await post(undefined, cookie, origin, path);
+    assert.equal(res.location, '/#connections/failed/' + reason);
+    assert.equal((await post(undefined, cookie, origin, path)).location, '/#connections/failed');
+  }
+});
+test('a protected agenda still requires its original vault after restart', async (t) => {
+  const dir = join(home, 'without-keys');
+  const a = new Agenda(dir, new Connections(join(dir, 'vault')));
+  a.protect();
+  a.close();
+  const { post } = await webAgenda(t, 'without-keys', false);
+  const res = await post({ action: 'read' });
+  assert.equal(res.code, 401);
+  assert.deepEqual(JSON.parse(res.body), { locked: true, missingVault: true });
 });

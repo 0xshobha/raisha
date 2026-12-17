@@ -347,6 +347,29 @@ aside .history {
 .pairing input {
   margin-bottom: 12px;
 }
+.daybook .connection-ok {
+  color: #12684d;
+}
+.daybook input[type='file'] {
+  max-width: 100%;
+  font-size: 13px;
+  padding: 7px;
+  background: white;
+}
+.daybook input::file-selector-button {
+  background: #edf1fa;
+  border: 0;
+  border-radius: 5px;
+  padding: 7px 10px;
+  margin-right: 10px;
+  color: #2c426a;
+  cursor: pointer;
+}
+.source-form a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .daybook .alert {
   margin: 12px 0;
 }

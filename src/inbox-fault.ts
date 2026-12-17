@@ -4,6 +4,14 @@ const messages = {
   access: 'Access was denied. Check permissions or reconnect the account.',
   configuration: 'Check the account and channel settings before retrying.',
   webhook: 'Telegram needs a dedicated bot without a webhook or another polling client.',
+  backlog:
+    'The first 100 Telegram updates have no task from this account. Use a new dedicated bot. No updates were acknowledged.',
+  recipient: 'The selected DM does not match your account. Check the member and channel IDs.',
+  bot: 'Use the token from a dedicated bot account.',
+  scopes: 'Reinstall the Slack bot with im:read and im:history, then reconnect.',
+  mailbox: 'Sign in to the same mailbox you entered in Raisha.',
+  grant: 'Google did not grant offline metadata access. Check the desktop client and try again.',
+  consent: 'Google sign-in was cancelled. You can start again when ready.',
   waiting:
     'Waiting for a private message. Send the bot a task from your own account, check the numeric ID and import again.',
 };
@@ -41,6 +49,14 @@ const faultSchema = z.object({
     .union([z.string(), z.object({ errors: z.array(z.object({ reason: z.string() })).optional() })])
     .optional(),
 });
+export async function providerJson(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new InboxFault('configuration');
+    throw new InboxFault('temporary');
+  }
+}
 async function failedResponse(res: Response): Promise<never> {
   const status = res.status;
   if (status === 409)
@@ -67,6 +83,7 @@ export function checkSlack(data: unknown) {
   const code = failure.data.error;
   if (['ratelimited', 'internal_error', 'request_timeout', 'service_unavailable'].includes(code))
     throw new InboxFault('temporary');
+  if (code === 'missing_scope') throw new InboxFault('scopes');
   throw new InboxFault(code === 'channel_not_found' ? 'configuration' : 'access');
 }
 export function inboxTransport(send: typeof fetch, signal?: AbortSignal): typeof fetch {

@@ -1,45 +1,115 @@
 import { useState } from 'react';
 import { Cloud, Mail, MessagesSquare, Send, Hash, KeyRound } from 'lucide-react';
+import { parseDesktop, parsePair } from './source-files.ts';
 import { feeds, names, type Feed, type AgendaView } from './agenda-types.ts';
 
 type Submit = (action: object) => Promise<boolean>;
 export function Unlock({ submit, busy }: { submit: Submit; busy: boolean }) {
+  const [manual, toggle] = useState(false);
+  const [error, fail] = useState('');
   return (
     <form
       className="pairing"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        void submit({ action: 'pair', key: new FormData(e.currentTarget).get('key') });
+        const data = new FormData(e.currentTarget);
+        fail('');
+        const file = data.get('file');
+        try {
+          const key =
+            file instanceof File ? parsePair(file.name, await readSmall(file, 64)) : data.get('key');
+          await submit({ action: 'pair', key });
+        } catch {
+          fail('Select the original pair file in your private vault.');
+        }
       }}
     >
       <strong>
         <KeyRound /> Pair this browser
       </strong>
       <p>
-        Enter the key from the private <code>pair</code> file in your Raisha vault. Once paired, your agenda
-        always requires this key to unlock. Each session lasts 24 hours or until the service restarts.
+        Choose the <code>pair</code> file from your Raisha vault. Its key stays on this computer. After
+        pairing, opening your agenda requires this key every 24 hours and after a restart.
       </p>
-      <input
-        type="password"
-        name="key"
-        required
-        aria-label="Local pairing key"
-        placeholder="Local pairing key"
-        autoComplete="off"
-      />
-      <button type="submit" className="primary" disabled={busy}>
-        Unlock
-      </button>
+      {manual ? (
+        <input
+          key="text"
+          type="password"
+          name="key"
+          required
+          aria-label="Local pairing key"
+          placeholder="Local pairing key"
+          autoComplete="off"
+        />
+      ) : (
+        <label>
+          Private pairing file
+          <input key="file" type="file" name="file" required />
+        </label>
+      )}
+      {error && (
+        <p role="alert" className="routine-error">
+          {error}
+        </p>
+      )}
+      <div className="routine-actions">
+        <button type="submit" className="primary" disabled={busy}>
+          Unlock
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            fail('');
+            toggle(!manual);
+          }}
+        >
+          {manual ? 'Choose a file' : 'Enter key instead'}
+        </button>
+      </div>
     </form>
   );
 }
+async function readSmall(file: File, max: number) {
+  if (!file.size || file.size > max) throw Error('Invalid file size');
+  return file.text();
+}
+
+const setup = {
+  gmail: [
+    'Google Cloud',
+    'https://console.cloud.google.com/auth/clients',
+    'Enable Gmail API. Create a Desktop app and add your address as a test user. Use the same browser to finish sign-in.',
+  ],
+  telegram: [
+    'BotFather',
+    'https://t.me/BotFather',
+    'Create a dedicated bot. Start a private conversation with it, then send a task. Use your personal account ID here.',
+  ],
+  discord: [
+    'Discord Developer Portal',
+    'https://discord.com/developers/applications',
+    'Use a bot that shares a server with you. Turn on Developer Mode, copy your user ID and open a DM with the bot. The last number in the DM link is the channel ID.',
+  ],
+  slack: [
+    'Slack apps',
+    'https://api.slack.com/apps',
+    'Install a bot with im:read and im:history. Allow messages in App Home. Copy your member ID from your profile and the D-prefixed channel ID from the bot DM link.',
+  ],
+};
+const checked = {
+  gmail: 'Mailbox and starred list accessible.',
+  telegram: 'Bot identity confirmed. No webhook set.',
+  discord: 'Discord bot and DM recipient confirmed.',
+  slack: 'Slack bot and DM recipient confirmed.',
+};
 const guides = {
   gmail:
     'Save the subjects of up to 12 recent starred messages. Google grants access to metadata across your mailbox. Raisha skips bodies and attachments.',
   telegram:
     'Read text sent by you to a dedicated bot. Polling consumes the bot’s update queue, including skipped updates. Use a bot with no webhook or other reader.',
   discord:
-    'Collect your last 50 messages from a one-to-one bot conversation. Group and server channels are rejected.',
+    'Import your text from the latest 50 messages in a one-to-one bot conversation. Group and server channels are rejected.',
   slack:
     'Start with the latest 15 messages in your bot conversation. Later syncs catch up 15 at a time. It needs im:read and im:history.',
 };
@@ -55,6 +125,9 @@ function Settings({
   close: () => void;
 }) {
   const google = feed === 'gmail';
+  const [manual, toggle] = useState(false);
+  const [error, fail] = useState('');
+  const [portal, href, help] = setup[feed];
   const ownerLabel = {
     telegram: 'Private numeric chat ID',
     discord: 'Your Discord user ID',
@@ -67,25 +140,68 @@ function Settings({
       onSubmit={async (e) => {
         e.preventDefault();
         const config = Object.fromEntries(new FormData(e.currentTarget));
+        fail('');
+        if (google && config.file instanceof File) {
+          try {
+            const { id, secret } = parseDesktop(await readSmall(config.file, 16384));
+            delete config.file;
+            Object.assign(config, { id, secret });
+          } catch {
+            fail('Choose the original JSON download for a Google Desktop app.');
+            return;
+          }
+        }
         if (feed === 'telegram') config.channel = config.owner;
         if (await submit({ action: 'connect', feed, config })) close();
       }}
     >
+      <p>
+        <a target="_blank" rel="noreferrer" href={href}>
+          {portal} ↗
+        </a>{' '}
+        · {help}
+      </p>
       {google ? (
         <>
-          <p>Enable the Gmail API for a Google desktop OAuth client. Sign in using the address below.</p>
+          <p>
+            Local callback <code>{location.origin}/connect/google</code>
+          </p>
           <label>
             Gmail address
             <input name="email" type="email" required />
           </label>
-          <label>
-            Desktop client ID
-            <input name="id" autoComplete="off" required />
-          </label>
-          <label>
-            Desktop client secret
-            <input name="secret" type="password" autoComplete="off" required />
-          </label>
+          {manual ? (
+            <>
+              <label>
+                Desktop client ID
+                <input name="id" autoComplete="off" required />
+              </label>
+              <label>
+                Desktop client secret
+                <input name="secret" type="password" autoComplete="off" required />
+              </label>
+            </>
+          ) : (
+            <label>
+              Desktop OAuth JSON
+              <input type="file" name="file" required accept=".json,application/json" />
+            </label>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              fail('');
+              toggle(!manual);
+            }}
+          >
+            {manual ? 'Choose a JSON file' : 'Enter client details instead'}
+          </button>
+          {error && (
+            <p role="alert" className="routine-error">
+              {error}
+            </p>
+          )}
         </>
       ) : (
         <>
@@ -100,7 +216,7 @@ function Settings({
             </label>
           )}
           <label>
-            Bot token
+            {feed === 'slack' ? 'Bot user OAuth token (xoxb-)' : 'Bot token'}
             <input type="password" name="token" required autoComplete="off" />
           </label>
         </>
@@ -158,7 +274,7 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
         const awaitingMessage = feed === 'telegram' && !view.alerts.verified;
         const Icon = { gmail: Mail, discord: MessagesSquare, telegram: Send, slack: Hash }[feed];
         return (
-          <article key={feed} className="day-routine">
+          <article key={feed} className="day-routine" aria-label={names[feed]}>
             <div className="routine-header">
               <strong>
                 <Icon />
@@ -166,24 +282,38 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
               </strong>
               <small>
                 {configured
-                  ? job.error
+                  ? job.error || job.check?.error
                     ? 'Needs attention'
                     : job.finished
                       ? 'Last sync ' +
                         new Date(job.finished).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) +
                         ' IST'
-                      : 'Saved · unverified'
+                      : job.check
+                        ? 'Checked'
+                        : feed === 'gmail'
+                          ? 'Mailbox linked'
+                          : 'Saved · unverified'
                   : 'Not connected'}
               </small>
             </div>
             <p>{guides[feed]}</p>
             {configured && job.result && <p>Last import · {job.result}</p>}
-            {active && (
-              <p role="status">
-                {job.lease?.cancelled ? 'Stopping import…' : 'Importing in the background…'}
+            {configured && job.check && !active && (
+              <p role="status" className={job.check.error ? 'routine-error' : 'connection-ok'}>
+                {job.check.error || checked[feed]} ·{' '}
+                {new Date(job.check.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
               </p>
             )}
-            {waiting && !job.enabled && (
+            {active && (
+              <p role="status">
+                {job.lease?.cancelled
+                  ? 'Stopping…'
+                  : job.lease?.checking
+                    ? 'Testing access without importing…'
+                    : 'Importing in the background…'}
+              </p>
+            )}
+            {waiting && (
               <p>
                 Retry available{' '}
                 {new Date(job.retryAt!).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
@@ -191,12 +321,14 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
             )}
             {job.error && (
               <p role="status" className="routine-error">
-                {job.error}{' '}
+                Import status. {job.error}{' '}
                 {job.enabled &&
                   !active &&
-                  job.next > Date.now() &&
+                  Math.max(job.next, job.retryAt ?? 0) > Date.now() &&
                   'Retry scheduled for ' +
-                    new Date(job.next).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) +
+                    new Date(Math.max(job.next, job.retryAt ?? 0)).toLocaleString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                    }) +
                     ' IST.'}
               </p>
             )}
@@ -207,6 +339,13 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
               <div className="routine-actions">
                 {configured ? (
                   <>
+                    <button
+                      type="button"
+                      disabled={busy || waiting || active}
+                      onClick={() => submit({ action: 'verify', feed })}
+                    >
+                      Test connection
+                    </button>
                     <button
                       type="button"
                       className="outlined"
@@ -226,7 +365,13 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
                         })
                       }
                     >
-                      {job.enabled ? 'Pause' : active ? 'Stop import' : 'Sync every ' + job.period + ' min'}
+                      {job.enabled
+                        ? 'Pause'
+                        : active
+                          ? job.lease?.checking
+                            ? 'Stop test'
+                            : 'Stop import'
+                          : 'Sync every ' + job.period + ' min'}
                     </button>
                     <button type="button" disabled={busy} onClick={() => choose(feed)}>
                       Disconnect

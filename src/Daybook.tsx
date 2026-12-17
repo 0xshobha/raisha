@@ -448,11 +448,29 @@ function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) =
     </>
   );
 }
+function GoogleNotice({ page }: { page: string }) {
+  const reason = page.split('/')[2];
+  const guidance: Record<string, string> = {
+    mailbox: 'Use the same Gmail address in Raisha and Google.',
+    configuration: 'Check the desktop OAuth client, callback and test user settings.',
+    access: 'Check your desktop client, Gmail API access and Google test users.',
+    consent: 'Consent was cancelled. Start again when ready.',
+    temporary: 'Google is temporarily unavailable. Try again later.',
+    grant: 'Offline metadata access is missing. Reconnect with the desktop client.',
+  };
+  return (
+    <p role="alert">
+      Google sign-in didn’t finish.{' '}
+      {guidance[reason] ?? 'Start again in this browser and finish within ten minutes.'}
+    </p>
+  );
+}
 export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path: string) => void }) {
   const [view, set] = useState<AgendaView>();
   const [busy, working] = useState(false);
   const [error, fail] = useState('');
   const [locked, lock] = useState(false);
+  const [missingVault, setMissingVault] = useState(false);
   const active = useRef(false);
   const version = useRef(0);
   async function submit(body: object, reading = false) {
@@ -474,6 +492,7 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
       if (response.status === 401 || data.locked) {
         set(undefined);
         lock(true);
+        setMissingVault(Boolean(data.missingVault));
         if (!reading && !data.locked) fail(data.error);
         return false;
       }
@@ -559,7 +578,12 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
           {error}
         </p>
       )}
-      {locked ? (
+      {locked && missingVault ? (
+        <p role="alert">
+          The private vault is unavailable. Restart Raisha with RAISHA_VAULT set to your original private
+          directory.
+        </p>
+      ) : locked ? (
         <Unlock busy={busy} submit={submit} />
       ) : !view ? (
         error ? (
@@ -572,9 +596,7 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
       ) : sources ? (
         <section className="day-narrow">
           <h1>Connections</h1>
-          {page === 'connections/failed' && (
-            <p role="alert">Google sign-in didn’t finish. Check the account and try again.</p>
-          )}
+          {page.startsWith('connections/failed') && !view.connected.gmail && <GoogleNotice page={page} />}
           <InboxSources {...{ view, busy, submit }} />
         </section>
       ) : page === 'routines' ? (

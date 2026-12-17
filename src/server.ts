@@ -230,7 +230,7 @@ const pair = z.object({ action: z.literal('pair'), key: z.string().max(120) }).s
 const connect = z
   .object({ action: z.literal('connect'), feed: z.enum(feeds), config: z.unknown() })
   .strict();
-const sync = z.object({ action: z.literal('sync'), feed: z.enum(feeds) }).strict();
+const sync = z.object({ action: z.enum(['sync', 'verify']), feed: z.enum(feeds) }).strict();
 const disconnect = z.object({ action: z.literal('disconnect'), feed: z.enum(feeds) }).strict();
 async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: string) {
   const body = await readBody(req, 48000);
@@ -240,6 +240,7 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: str
   const { vault } = app;
   let paired = vault.authorized(req.headers.cookie);
   const action = type.data.action;
+  if (!vault.available && app.needsPair()) return sendJson(res, 401, { locked: true, missingVault: true });
   if (action === 'pair') {
     const valid = pair.safeParse(body);
     const token = valid.success && vault.available && vault.pair(valid.data.key);
@@ -254,6 +255,7 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: str
   if (
     (app.needsPair() ||
       action === 'sync' ||
+      action === 'verify' ||
       action === 'alerts' ||
       action === 'connect' ||
       action === 'disconnect' ||
@@ -278,6 +280,8 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: str
       const { feed, config } = connect.parse(body);
       const url = vault.connect(feed, config, origin);
       if (url) return sendJson(res, 200, { url });
+    } else if (action === 'verify') {
+      app.startCheck(sync.parse(body).feed);
     } else if (action === 'sync') {
       app.startImport(sync.parse(body).feed);
     } else if (action === 'disconnect') {
@@ -334,19 +338,20 @@ async function goalPost(req: IncomingMessage, res: ServerResponse) {
 }
 async function callback(req: IncomingMessage, res: ServerResponse, url: URL) {
   const { vault } = agenda();
-  let linked = false;
+  let destination = '/#connections/failed';
   if (vault.authorized(req.headers.cookie)) {
     try {
       await vault.finish(url);
-      linked = true;
-    } catch {
-      /* Never return a provider error or OAuth code to the client. */
+      destination = '/#connections';
+    } catch (error) {
+      // Only local, allowlisted categories may leave the server.
+      if (error instanceof InboxFault) destination += '/' + error.kind;
     }
   }
   res.writeHead(303, {
     ...SECURITY_HEADERS,
     'Referrer-Policy': 'no-referrer',
-    Location: linked ? '/#connections' : '/#connections/failed',
+    Location: destination,
   });
   res.end();
 }

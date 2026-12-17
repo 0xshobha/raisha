@@ -325,7 +325,8 @@ function App() {
   );
   const live = d.audits.find((a) => a.status === 'running');
   const create = page === 'new' || page.startsWith('new/');
-  const personal = ['today', 'routines', 'connections', 'connections/failed'].includes(page);
+  const personal =
+    ['today', 'routines', 'connections'].includes(page) || /^connections\/failed(?:\/[a-z]+)?$/.test(page);
   const parent = page.startsWith('new/') ? d.shifts.find((s) => s.id === page.split('/')[1]) : undefined;
   const meta = (body: object, message: string) => update('meta', body, message);
   return (

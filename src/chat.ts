@@ -1,4 +1,4 @@
-import { checkSlack, InboxFault } from './inbox-fault.ts';
+import { checkSlack, InboxFault, providerJson } from './inbox-fault.ts';
 import { z } from 'zod';
 
 const TelegramUpdateSchema = z.object({
@@ -89,6 +89,7 @@ type Batch = { items: { id: string; text: string }[]; cursor: string };
 export function validateChat(kind: 'telegram' | 'slack' | 'discord', cfg: ChatConfig) {
   if (!/^[A-Za-z0-9_:.=-]{8,500}$/.test(cfg.token)) throw Error('Check bot token');
   if (kind === 'slack') {
+    if (!cfg.token.startsWith('xoxb-')) throw new InboxFault('bot');
     if (!/^D[A-Z0-9]{2,29}$/.test(cfg.channel) || !/^[UW][A-Z0-9]{2,29}$/.test(cfg.owner))
       throw Error('Invalid Slack DM');
   } else if (!/^[1-9][0-9]{0,21}$/.test(cfg.owner) || !/^[1-9][0-9]{0,21}$/.test(cfg.channel))
@@ -101,31 +102,100 @@ export function validateChat(kind: 'telegram' | 'slack' | 'discord', cfg: ChatCo
   )
     throw Error('Invalid private chat');
 }
+
+type Chat = 'telegram' | 'discord' | 'slack';
+type Reader = (url: string, authorization?: string) => Promise<unknown>;
+const slackApi = 'https://slack.com/api/';
+const discordApi = 'https://discord.com/api/v10/';
+
+function reader(kind: Chat, send: typeof fetch): Reader {
+  return async (url, authorization) => {
+    const res = await send(url, {
+      headers: authorization ? { Authorization: authorization } : {},
+      redirect: 'error',
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!res.ok) throw new InboxFault('configuration');
+    const data = await providerJson(res);
+    if (kind === 'slack') {
+      checkSlack(data);
+      const scopes = res.headers
+        .get('x-oauth-scopes')
+        ?.split(',')
+        .map((v) => v.trim());
+      if (scopes && (!scopes.includes('im:read') || !scopes.includes('im:history')))
+        throw new InboxFault('scopes');
+    }
+    return data;
+  };
+}
+async function telegramBot(token: string, read: Reader) {
+  const base = 'https://api.telegram.org/bot' + token + '/';
+  const me = TelegramMeSchema.parse(await read(base + 'getMe'));
+  if (!me.result.is_bot || String(me.result.id) !== token.split(':')[0]) throw new InboxFault('bot');
+  return base;
+}
+async function discordDm({ channel, owner, token }: ChatConfig, read: Reader) {
+  const base = discordApi + 'channels/' + channel;
+  const dm = DiscordChannelSchema.parse(await read(base, 'Bot ' + token));
+  if (
+    dm.id !== channel ||
+    dm.type !== 1 ||
+    dm.recipients?.length !== 1 ||
+    dm.recipients[0].id !== owner ||
+    dm.recipients[0].bot
+  )
+    throw new InboxFault('recipient');
+  return base;
+}
+async function slackDm({ channel, owner, token }: ChatConfig, read: Reader, checkBot: boolean) {
+  if (checkBot) {
+    const auth = z
+      .object({ ok: z.literal(true), bot_id: z.string().min(1) })
+      .safeParse(await read(slackApi + 'auth.test', 'Bearer ' + token));
+    if (!auth.success) throw new InboxFault('bot');
+  }
+  const { channel: dm } = SlackInfoSchema.parse(
+    await read(slackApi + 'conversations.info?channel=' + channel, 'Bearer ' + token),
+  );
+  if (!dm.is_im || dm.id !== channel || dm.user !== owner) throw new InboxFault('recipient');
+}
+
+// A check never calls getUpdates or reads a conversation's history.
+export async function verifyChat(kind: Chat, cfg: ChatConfig, send: typeof fetch = fetch) {
+  validateChat(kind, cfg);
+  const read = reader(kind, send);
+  if (kind === 'telegram') {
+    const base = await telegramBot(cfg.token, read);
+    const info = z
+      .object({ ok: z.literal(true), result: z.object({ url: z.string() }) })
+      .parse(await read(base + 'getWebhookInfo'));
+    if (info.result.url) throw new InboxFault('webhook');
+    return;
+  }
+  if (kind === 'discord') {
+    const account = z
+      .object({ bot: z.literal(true) })
+      .safeParse(await read(discordApi + 'users/@me', 'Bot ' + cfg.token));
+    if (!account.success) throw new InboxFault('bot');
+    await discordDm(cfg, read);
+    return;
+  }
+  await slackDm(cfg, read, true);
+}
+
 export async function readChat(
-  kind: 'telegram' | 'slack' | 'discord',
+  kind: Chat,
   cfg: ChatConfig,
   cursor: string,
   send: typeof fetch = fetch,
 ): Promise<Batch> {
   validateChat(kind, cfg);
   const { token, channel, owner } = cfg;
-  async function read(url: string, authorization?: string) {
-    const res = await send(url, {
-      headers: authorization ? { Authorization: authorization } : {},
-      redirect: 'error',
-      signal: AbortSignal.timeout(9000),
-    });
-    if (!res.ok) throw Error('Provider unavailable');
-    const data = await res.json();
-    if (kind === 'slack') checkSlack(data);
-    return data;
-  }
+  const read = reader(kind, send);
   const items: Batch['items'] = [];
   if (kind === 'telegram') {
-    const base = 'https://api.telegram.org/bot' + token + '/';
-    const me = TelegramMeSchema.parse(await read(base + 'getMe'));
-    if (!me.result.is_bot || String(me.result.id) !== token.split(':')[0])
-      throw Error('Bot identity mismatch');
+    const base = await telegramBot(token, read);
     const offset = cursor ? Number(cursor) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0) throw Error('Invalid offset');
     const list = TelegramUpdateSchema.parse(
@@ -146,21 +216,12 @@ export async function readChat(
         items.push({ id: String(id), text: m.text });
     }
     // A first poll must prove the configured owner before acknowledging updates.
-    if (!cursor && !items.length) throw new InboxFault('waiting');
+    if (!cursor && !items.length) throw new InboxFault(list.result.length === 100 ? 'backlog' : 'waiting');
     return { items, cursor: String(next) };
   }
   if (kind === 'discord') {
-    const base = 'https://discord.com/api/v10/channels/' + channel;
+    const base = await discordDm(cfg, read);
     const auth = 'Bot ' + token;
-    const dm = DiscordChannelSchema.parse(await read(base, auth));
-    if (
-      dm.id !== channel ||
-      dm.type !== 1 ||
-      dm.recipients?.length !== 1 ||
-      dm.recipients[0].id !== owner ||
-      dm.recipients[0].bot
-    )
-      throw Error('Unexpected Discord recipient');
     const oldest = BigInt(cursor || 0);
     const list = DiscordMessageSchema.parse(
       await read(base + '/messages?limit=50' + (cursor ? '&after=' + oldest : ''), auth),
@@ -180,20 +241,15 @@ export async function readChat(
 }
 
 // Keep a stable timestamp window across polls. A Slack cursor can expire during backoff.
-async function readSlack(
-  { token, channel, owner }: ChatConfig,
-  cursor: string,
-  read: (url: string, authorization: string) => Promise<unknown>,
-): Promise<Batch> {
-  const api = 'https://slack.com/api/conversations.';
+async function readSlack(cfg: ChatConfig, cursor: string, read: Reader): Promise<Batch> {
+  await slackDm(cfg, read, !cursor);
+  const { token, channel, owner } = cfg;
   const auth = 'Bearer ' + token;
-  const { channel: dm } = SlackInfoSchema.parse(await read(api + 'info?channel=' + channel, auth));
-  if (!dm.is_im || dm.id !== channel || dm.user !== owner) throw Error('Unexpected Slack DM');
   const [oldest, high, before] = cursor.split('|');
   const query = new URLSearchParams({ limit: '15', channel });
   if (oldest) query.set('oldest', oldest);
   if (before) query.set('latest', before);
-  const history = SlackHistorySchema.parse(await read(api + 'history?' + query, auth));
+  const history = SlackHistorySchema.parse(await read(slackApi + 'conversations.history?' + query, auth));
   const stamp = (ts: string) => BigInt(ts.replace('.', '') || 0);
   let newest = high || oldest || '0.000000',
     minimum = before;

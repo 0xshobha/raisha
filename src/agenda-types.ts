@@ -27,7 +27,8 @@ export type Routine = {
   result?: string;
   error?: string;
   retryAt?: number;
-  lease?: { id: string; until: number; started?: number; cancelled?: boolean };
+  check?: { at: number; error?: string };
+  lease?: { id: string; until: number; started?: number; checking?: boolean; cancelled?: boolean };
 };
 export type Entry = { at: number; kind: Job | 'task'; detail: string; task?: string };
 export type AgendaView = {

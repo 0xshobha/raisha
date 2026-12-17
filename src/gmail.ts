@@ -1,4 +1,5 @@
 import { randomBytes, createHash } from 'node:crypto';
+import { InboxFault, providerJson } from './inbox-fault.ts';
 import { z } from 'zod';
 
 export type Client = {
@@ -66,18 +67,20 @@ export async function exchange(
     throw new Error('Token exchange failed');
   }
 
-  const data = await res.json();
+  const data = await providerJson(res);
   const tokenSchema = z.object({
     access_token: z.string().min(1),
     refresh_token: z.string().min(1),
     scope: z.string().min(1),
   });
 
-  const parsed = tokenSchema.parse(data);
+  const grant = tokenSchema.safeParse(data);
+  if (!grant.success) throw new InboxFault('grant');
+  const parsed = grant.data;
 
   const scopes = parsed.scope.split(/[\s+]+/);
   if (scopes.length !== 1 || !scopes.includes('https://www.googleapis.com/auth/gmail.metadata')) {
-    throw new Error('Invalid token scopes');
+    throw new InboxFault('grant');
   }
 
   await verifyProfileEmail(parsed.access_token, client.email, send);
@@ -85,11 +88,7 @@ export async function exchange(
   return parsed.refresh_token;
 }
 
-export async function readGmail(
-  client: Client,
-  refresh: string,
-  send: typeof fetch = fetch,
-): Promise<{ id: string; text: string }[]> {
+async function refreshAccess(client: Client, refresh: string, send: typeof fetch) {
   clientSchema.parse(client);
   if (!refresh || typeof refresh !== 'string') {
     throw new Error('Invalid refresh token');
@@ -114,7 +113,7 @@ export async function readGmail(
     throw new Error('Token refresh failed');
   }
 
-  const data = await res.json();
+  const data = await providerJson(res);
   const refreshSchema = z.object({
     access_token: z.string().min(1),
   });
@@ -122,12 +121,35 @@ export async function readGmail(
 
   await verifyProfileEmail(parsed.access_token, client.email, send);
 
+  return parsed.access_token;
+}
+
+export async function verifyGmail(client: Client, refresh: string, send: typeof fetch = fetch) {
+  const access = await refreshAccess(client, refresh, send);
+  const res = await send(
+    'https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=STARRED&maxResults=1&fields=resultSizeEstimate',
+    {
+      redirect: 'error',
+      signal: AbortSignal.timeout(7000),
+      headers: { Authorization: 'Bearer ' + access },
+    },
+  );
+  if (!res.ok) throw new InboxFault('configuration');
+  z.object({ resultSizeEstimate: z.number().int().nonnegative() }).parse(await providerJson(res));
+}
+
+export async function readGmail(
+  client: Client,
+  refresh: string,
+  send: typeof fetch = fetch,
+): Promise<{ id: string; text: string }[]> {
+  const access = await refreshAccess(client, refresh, send);
   const listRes = await send(
     'https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=STARRED&maxResults=12',
     {
       redirect: 'error',
       signal: AbortSignal.timeout(7000),
-      headers: { Authorization: `Bearer ${parsed.access_token}` },
+      headers: { Authorization: `Bearer ${access}` },
     },
   );
 
@@ -135,8 +157,9 @@ export async function readGmail(
     throw new Error('Failed to list messages');
   }
 
-  const listData = await listRes.json();
+  const listData = await providerJson(listRes);
   const listSchema = z.object({
+    resultSizeEstimate: z.number().int().nonnegative().optional(),
     messages: z
       .array(
         z.object({
@@ -149,6 +172,7 @@ export async function readGmail(
   });
 
   const listParsed = listSchema.parse(listData);
+  if (!listParsed.messages && listParsed.resultSizeEstimate !== 0) throw new InboxFault('configuration');
   const messages = listParsed.messages || [];
 
   const results: { id: string; text: string }[] = [];
@@ -163,14 +187,14 @@ export async function readGmail(
       {
         redirect: 'error',
         signal: AbortSignal.timeout(7000),
-        headers: { Authorization: `Bearer ${parsed.access_token}` },
+        headers: { Authorization: `Bearer ${access}` },
       },
     );
 
     if (msgRes.status === 404) continue;
     if (!msgRes.ok) throw Error('Unable to fetch message metadata');
 
-    const msgJson = await msgRes.json();
+    const msgJson = await providerJson(msgRes);
     const msgSchema = z.object({
       id: z.string().min(1),
       labelIds: z.array(z.string()),
@@ -214,13 +238,13 @@ async function verifyProfileEmail(accessToken: string, expectedEmail: string, se
     throw new Error('Failed to fetch user profile');
   }
 
-  const profileData = await profileRes.json();
+  const profileData = await providerJson(profileRes);
   const profileSchema = z.object({
     emailAddress: z.string().email(),
   });
   const parsed = profileSchema.parse(profileData);
 
   if (parsed.emailAddress.toLowerCase() !== expectedEmail.toLowerCase()) {
-    throw new Error('Profile email does not match client email');
+    throw new InboxFault('mailbox');
   }
 }

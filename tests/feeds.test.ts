@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { startGoogle, exchange, readGmail } from '../src/gmail.ts';
+import { startGoogle, exchange, readGmail, verifyGmail } from '../src/gmail.ts';
 import { inboxTransport, InboxFault } from '../src/inbox-fault.ts';
-import { readChat } from '../src/chat.ts';
+import { readChat, verifyChat } from '../src/chat.ts';
 import { Connections } from '../src/connections.ts';
 import { parseList, advance, morning } from '../src/pace.ts';
 
@@ -126,7 +126,7 @@ test('Discord limits reads to the selected DM, excludes bots and preserves snowf
   await assert.rejects(readChat('discord', cfg, '', queue(channel, [{ ...msg, channel_id: '99' }]).send));
 });
 test('Slack rejects unexpected channels and filters duplicate timestamps, bot messages and other senders', async () => {
-  const cfg = { token: 'test-only', owner: 'U99', channel: 'D42' };
+  const cfg = { token: 'xoxb-test-only', owner: 'U99', channel: 'D42' };
   const channel = { id: 'D42', user: 'U99', is_im: true };
   const msg = { user: 'U99', type: 'message', text: 'Read', ts: '1000000000.000123' };
   const { send, calls } = queue(
@@ -146,7 +146,12 @@ test('Slack rejects unexpected channels and filters duplicate timestamps, bot me
   ]);
   assert.ok(calls.every((c) => !c.url.includes(cfg.token) && c.url.includes('channel=D42')));
   await assert.rejects(
-    readChat('slack', cfg, '', queue({ ok: true, channel: { ...channel, user: 'U88' } }).send),
+    readChat(
+      'slack',
+      cfg,
+      '',
+      queue({ ok: true, bot_id: 'B77' }, { ok: true, channel: { ...channel, user: 'U88' } }).send,
+    ),
   );
 });
 test('credentials stay in private files, login state is single-use and pairing expires on lock', async (t) => {
@@ -209,12 +214,20 @@ test('invalid local keys and a revoked in-flight Google connection fail closed',
   assert.equal(vault.status().gmail, false);
 });
 test('Slack imports a burst over successive polls before advancing its timestamp', async () => {
-  const cfg = { token: 'test-only', owner: 'U99', channel: 'D42' };
+  const cfg = { token: 'xoxb-test-only', owner: 'U99', channel: 'D42' };
   const info = { ok: true, channel: { id: cfg.channel, user: cfg.owner, is_im: true } };
   const messages = (...times: number[]) =>
     times.map((t) => ({ ts: t + '.000000', type: 'message', user: cfg.owner, text: 'Task ' + t }));
   const first = { ok: true, messages: messages(19, 16), has_more: true };
-  const { send, calls } = queue(info, first, info, { ok: true, messages: messages(14, 12) }, info, first);
+  const { send, calls } = queue(
+    info,
+    first,
+    info,
+    { ok: true, messages: messages(14, 12) },
+    { ok: true, bot_id: 'B77' },
+    info,
+    first,
+  );
   const a = await readChat('slack', cfg, '10.000000', send);
   const b = await readChat('slack', cfg, a.cursor, send);
   assert.equal(new URL(calls[3].url).searchParams.get('oldest'), '10.000000');
@@ -249,4 +262,101 @@ test('provider retry timing is bounded, and Google access failures are distinct 
     'https://example.invalid',
   );
   assert.equal(response.status, 404);
+});
+
+test('Gmail checks the mailbox and list without requesting subject headers', async () => {
+  const ok = queue(googleGrant, me, { resultSizeEstimate: 0 });
+  await verifyGmail(client, 'offline', ok.send);
+  const requested = new URL(ok.calls[2].url);
+  assert.equal(requested.searchParams.get('fields'), 'resultSizeEstimate');
+  assert.equal(requested.searchParams.get('labelIds'), 'STARRED');
+  assert.equal(ok.calls.length, 3);
+  await assert.rejects(
+    verifyGmail(client, 'offline', queue(googleGrant, { emailAddress: 'wrong@example.com' }).send),
+    { kind: 'mailbox' },
+  );
+  await assert.rejects(exchange(client, redirect, 'pkce', 'code', queue({ access_token: 'one' }).send), {
+    kind: 'grant',
+  });
+  assert.deepEqual(
+    await readGmail(client, 'offline', queue(googleGrant, me, { resultSizeEstimate: 0 }).send),
+    [],
+  );
+  await assert.rejects(readGmail(client, 'offline', queue(googleGrant, me, { error: 'unexpected' }).send), {
+    kind: 'configuration',
+  });
+});
+test('Telegram checks the bot and webhook without reading or acknowledging updates', async () => {
+  const hook = (url: string) => ({ ok: true, result: { url } });
+  const ok = queue(bot, hook(''));
+  await verifyChat('telegram', tg, ok.send);
+  assert.deepEqual(
+    ok.calls.map((c) => c.url.split('/').at(-1)),
+    ['getMe', 'getWebhookInfo'],
+  );
+  await assert.rejects(verifyChat('telegram', tg, queue(bot, hook('https://example.org/secret')).send), {
+    kind: 'webhook',
+  });
+  const result = Array.from({ length: 100 }, (_, update_id) => ({ update_id }));
+  await assert.rejects(readChat('telegram', tg, '', queue(bot, { ok: true, result }).send), {
+    kind: 'backlog',
+  });
+});
+test('Slack checks a bot identity, granted scopes and a matching DM before reading history', async () => {
+  const cfg = { token: 'xoxb-testing', channel: 'D55', owner: 'U42' };
+  const bot = { ok: true, bot_id: 'B77' };
+  const dm = { ok: true, channel: { id: 'D55', user: 'U42', is_im: true } };
+  const ok = queue(bot, dm);
+  await verifyChat('slack', cfg, ok.send);
+  assert.deepEqual(
+    ok.calls.map((c) => new URL(c.url).pathname),
+    ['/api/auth.test', '/api/conversations.info'],
+  );
+  await assert.rejects(verifyChat('slack', { ...cfg, token: 'user-test' }, queue().send), { kind: 'bot' });
+  await assert.rejects(verifyChat('slack', cfg, queue({ ok: true }).send), { kind: 'bot' });
+  await assert.rejects(
+    verifyChat('slack', cfg, queue(Response.json(bot, { headers: { 'x-oauth-scopes': 'im:read' } })).send),
+    { kind: 'scopes' },
+  );
+  await assert.rejects(verifyChat('slack', cfg, queue(bot, { ok: false, error: 'missing_scope' }).send), {
+    kind: 'scopes',
+  });
+  await assert.rejects(
+    verifyChat('slack', cfg, queue(bot, { ok: true, channel: { ...dm.channel, user: 'U43' } }).send),
+    { kind: 'recipient' },
+  );
+});
+test('Discord verifies bot and one recipient without fetching any messages', async () => {
+  const cfg = { token: 'test-only', channel: '55', owner: '42' };
+  const dm = { id: cfg.channel, type: 1, recipients: [{ id: cfg.owner }] };
+  const ok = queue({ bot: true }, dm);
+  await verifyChat('discord', cfg, ok.send);
+  assert.deepEqual(
+    ok.calls.map((c) => new URL(c.url).pathname),
+    ['/api/v10/users/@me', '/api/v10/channels/55'],
+  );
+  await assert.rejects(verifyChat('discord', cfg, queue({ bot: false }).send), { kind: 'bot' });
+  await assert.rejects(verifyChat('discord', cfg, queue({ bot: true }, { ...dm, type: 3 }).send), {
+    kind: 'recipient',
+  });
+});
+
+test('an interrupted response body can recover without replacing credentials', async () => {
+  const body = new ReadableStream({
+    start(ctrl) {
+      ctrl.error(new DOMException('provider detail', 'TimeoutError'));
+    },
+  });
+  await assert.rejects(verifyChat('telegram', tg, queue(new Response(body)).send), { kind: 'temporary' });
+  await assert.rejects(verifyGmail(client, 'offline', queue(new Response('{')).send), {
+    kind: 'configuration',
+  });
+});
+test('the first Slack sync requires a bot before requesting a DM', async () => {
+  const { send, calls } = queue({ ok: true, user_id: 'U21' });
+  await assert.rejects(
+    readChat('slack', { owner: 'U21', channel: 'D21', token: 'xoxb-example' }, '', send),
+    { kind: 'bot' },
+  );
+  assert.equal(calls.length, 1);
 });

@@ -344,7 +344,7 @@ export class Agenda {
         j.period === 1440 ? nextDaily(this.clock(), j.schedule) : Math.max(j.retryAt ?? 0, this.clock());
     });
   }
-  private claim(kind: Job, manual: boolean) {
+  private claim(kind: Job, manual: boolean, checking = false) {
     return this.transaction((s) => {
       const j = s.jobs[kind],
         now = this.clock();
@@ -373,7 +373,12 @@ export class Agenda {
         j.next = nextDaily(now, j.schedule);
         return;
       }
-      j.lease = { id: randomUUID(), started: now, until: now + leaseLength };
+      j.lease = {
+        id: randomUUID(),
+        started: now,
+        until: now + leaseLength,
+        checking: checking || undefined,
+      };
       if (kind === 'check' && !j.enabled) s.digest = target().digest;
       return { s, id: j.lease.id };
     });
@@ -411,6 +416,7 @@ export class Agenda {
       delete j.lease;
       if (cancelled) return;
       delete j.retryAt;
+      delete j.check;
       if (error instanceof InboxFault) {
         const temporary = error.kind === 'temporary';
         if (!temporary) j.enabled = false;
@@ -474,6 +480,38 @@ export class Agenda {
       delete j.error;
       j.next = j.period === 1440 ? nextDaily(at, j.schedule) : at + j.period * minute;
       log(s, { kind, at, detail });
+    });
+  }
+  startCheck(kind: Feed) {
+    if (!this.vault.status()[kind]) throw Error('Connect first');
+    const claimed = this.claim(kind, true, true);
+    if (claimed)
+      void this.checkAccount(kind, claimed.id).catch(() =>
+        console.warn('Could not save the connection check.'),
+      );
+  }
+  private async checkAccount(kind: Feed, id: string) {
+    const controller = new AbortController();
+    this.active.set(id, controller);
+    let failure: InboxFault | undefined;
+    try {
+      await this.vault.verify(kind, controller.signal);
+    } catch (error) {
+      failure = error instanceof InboxFault ? error : new InboxFault('configuration');
+    } finally {
+      this.active.delete(id);
+    }
+    if (this.stopped) return;
+    // Preserve the import cursor, schedule and last import outcome.
+    this.transaction((s) => {
+      const j = s.jobs[kind];
+      if (j.lease?.id !== id) return;
+      const cancelled = j.lease.cancelled;
+      delete j.lease;
+      if (cancelled) return;
+      const at = this.clock();
+      j.check = { at, error: failure?.message };
+      if (failure?.retryMs) j.retryAt = at + failure.retryMs;
     });
   }
   startImport(kind: Feed) {

@@ -9,24 +9,21 @@ import {
   unlinkSync,
 } from 'node:fs';
 import { join, resolve, isAbsolute } from 'node:path';
+import { desktopId, pairKey } from './source-files.ts';
 import { z } from 'zod';
 import { type Feed, feeds } from './agenda-types.ts';
 import { atomic } from './store.ts';
-import { inboxTransport } from './inbox-fault.ts';
+import { inboxTransport, InboxFault } from './inbox-fault.ts';
 import { remind } from './reminder.ts';
-import { readChat, validateChat } from './chat.ts';
-import { exchange, readGmail, startGoogle, type Client } from './gmail.ts';
+import { readChat, validateChat, verifyChat } from './chat.ts';
+import { exchange, readGmail, verifyGmail, startGoogle, type Client } from './gmail.ts';
 
 const chat = z
   .object({ token: z.string().trim(), channel: z.string().trim(), owner: z.string().trim() })
   .strict();
 const google = z
   .object({
-    id: z
-      .string()
-      .trim()
-      .max(240)
-      .regex(/^[a-zA-Z0-9._-]+\.apps\.googleusercontent\.com$/),
+    id: z.string().trim().max(240).regex(desktopId),
     secret: z.string().trim().min(8).max(300),
     email: z.string().trim().email().max(256),
   })
@@ -86,8 +83,7 @@ export class Connections {
   pair(value: string) {
     const stored = this.read('pair'),
       entered = value.trim();
-    const valid = /^[\w-]{43}$/;
-    if (!valid.test(stored) || !valid.test(entered)) return false;
+    if (!pairKey.test(stored) || !pairKey.test(entered)) return false;
     const a = Buffer.from(stored),
       b = Buffer.from(entered);
     if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
@@ -138,9 +134,13 @@ export class Connections {
       throw Error('Expired connection');
     p.used = true;
     const code = url.searchParams.get('code');
-    if (!code || code.length > 4096) throw Error('Consent required');
+    const problem = url.searchParams.get('error');
+    if (problem === 'access_denied') throw new InboxFault('consent');
+    if (problem === 'temporarily_unavailable' || problem === 'server_error')
+      throw new InboxFault('temporary');
+    if (problem || !code || code.length > 4096) throw new InboxFault('configuration');
     const session = this.session;
-    const refresh = await exchange(p.client, p.redirect, p.verifier, code, this.send);
+    const refresh = await exchange(p.client, p.redirect, p.verifier, code, inboxTransport(this.send));
     if (
       !session ||
       session !== this.session ||
@@ -160,6 +160,17 @@ export class Connections {
     const raw = this.read('telegram');
     if (digest('telegram' + raw) !== bound) throw Error('Account changed');
     return remind(chat.parse(JSON.parse(raw)), count, this.send);
+  }
+  async verify(feed: Feed, signal: AbortSignal) {
+    const send = inboxTransport(this.send, signal);
+    const raw = this.read(feed);
+    const cfg: unknown = JSON.parse(raw);
+    if (feed === 'gmail') {
+      const { refresh, ...client } = grant.parse(cfg);
+      await verifyGmail(client, refresh, send);
+    } else await verifyChat(feed, chat.parse(cfg), send);
+    signal.throwIfAborted();
+    if (this.read(feed) !== raw) throw Error('Account changed');
   }
   async poll(feed: Feed, previous?: { cursor: string; bound: string }, signal?: AbortSignal) {
     const send = inboxTransport(this.send, signal);
