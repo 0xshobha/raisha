@@ -125,6 +125,40 @@ test('Discord limits reads to the selected DM, excludes bots and preserves snowf
   await assert.rejects(readChat('discord', cfg, '', queue({ ...channel, type: 0 }).send));
   await assert.rejects(readChat('discord', cfg, '', queue(channel, [{ ...msg, channel_id: '99' }]).send));
 });
+test('Discord catches up after the first poll finds an empty DM', async () => {
+  const cfg = { token: 'test-only', owner: '17', channel: '77' };
+  const channel = { id: cfg.channel, type: 1, recipients: [{ id: cfg.owner }] };
+  const messages = Array.from({ length: 60 }, (_, i) => ({
+    id: String(1000000000000000000n + BigInt(i)),
+    author: { id: cfg.owner },
+    channel_id: cfg.channel,
+    content: 'Task ' + i,
+  }));
+  const { send, calls } = queue(
+    channel,
+    [],
+    channel,
+    messages.slice(0, 50).reverse(),
+    channel,
+    messages.slice(50).reverse(),
+    channel,
+    [],
+  );
+  const poll = (cursor: string) => readChat('discord', cfg, cursor, send);
+  const empty = await poll('');
+  assert.deepEqual(empty, { items: [], cursor: '0' });
+  const first = await poll(empty.cursor);
+  const last = await poll(first.cursor);
+  assert.deepEqual(await poll(last.cursor), { items: [], cursor: messages[59].id });
+  assert.deepEqual(
+    calls.filter((c) => c.url.includes('/messages?')).map((c) => new URL(c.url).searchParams.get('after')),
+    [null, '0', messages[49].id, messages[59].id],
+  );
+  assert.deepEqual(
+    [...first.items, ...last.items].map((m) => m.id).sort(),
+    messages.map((m) => m.id),
+  );
+});
 test('Slack rejects unexpected channels and filters duplicate timestamps, bot messages and other senders', async () => {
   const cfg = { token: 'xoxb-test-only', owner: 'U99', channel: 'D42' };
   const channel = { id: 'D42', user: 'U99', is_im: true };
@@ -379,6 +413,9 @@ test('Telegram setup finds one private human sender and leaves the update queue 
     findTelegramOwner(tg.token, phrase, queue(bot, webhook, { ok: true, result: updates }).send);
   await assert.rejects(find(result), { kind: 'phrase' });
   await assert.rejects(find([own, update(21)]), { kind: 'phrase' });
+  assert.deepEqual(await find([update(17, '/start ' + phrase)]), tg);
+  await assert.rejects(find([own, update(21, '/start ' + phrase)]), { kind: 'phrase' });
+  await assert.rejects(find([update(17, '/start ' + phrase + ' extra')]), { kind: 'phrase' });
   const good = queue(bot, webhook, { ok: true, result: [...result, own] });
   assert.deepEqual(await findTelegramOwner(tg.token, phrase, good.send), tg);
   assert.equal(new URL(good.calls[2].url).searchParams.has('offset'), false);
@@ -388,6 +425,23 @@ test('Telegram setup finds one private human sender and leaves the update queue 
   }));
   const first = await readChat('telegram', tg, '', queue(bot, { ok: true, result: messages }).send);
   assert.deepEqual(first, { items: [{ id: '103', text: 'Review release' }], cursor: '104' });
+});
+test('Telegram setup commands never verify an inbox or turn into tasks', async () => {
+  const phrase = 'raisha-' + 'c'.repeat(32);
+  const commands = ['/start ' + phrase, '/start@my_bot', '  /start@my_bot ' + phrase + '  '];
+  const poll = (cursor: string, texts: string[]) => {
+    const result = texts.map((text, i) => ({ update_id: i + 201, message: { ...message, text } }));
+    return readChat('telegram', tg, cursor, queue(bot, { ok: true, result }).send);
+  };
+  await assert.rejects(poll('', commands), { kind: 'waiting' });
+  assert.deepEqual(await poll('201', commands), { items: [], cursor: '204' });
+  assert.deepEqual(await poll('', [...commands, '/starter', 'Try /start']), {
+    items: [
+      { id: '204', text: '/starter' },
+      { id: '205', text: 'Try /start' },
+    ],
+    cursor: '206',
+  });
 });
 test('locking the vault during Telegram setup rejects the late match', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'link-private-'));

@@ -222,6 +222,11 @@ async function pollingBot(token: string, read: Reader) {
 }
 
 const pairingPhrase = /^raisha-[0-9a-f]{32}$/;
+function isTelegramTask(text: string) {
+  const value = text.trim();
+  return value && !pairingPhrase.test(value) && !/^\/start(?:@\w+)?(?:\s|$)/i.test(value);
+}
+
 export async function findTelegramOwner(
   token: string,
   phrase: string,
@@ -235,12 +240,13 @@ export async function findTelegramOwner(
   const { result } = TelegramUpdateSchema.parse(await read(base + 'getUpdates?limit=100&timeout=0'));
   const owners = new Set<string>();
   for (const { message: m } of result) {
+    const text = m?.text?.trim();
     if (
       m?.chat.type === 'private' &&
       m.from?.is_bot === false &&
       m.from.id === m.chat.id &&
       m.forward_origin === undefined &&
-      m.text?.trim() === phrase
+      (text === phrase || text === '/start ' + phrase)
     )
       owners.add(String(m.from.id));
   }
@@ -279,9 +285,8 @@ export async function readChat(
         m.from &&
         !m.from.is_bot &&
         String(m.from.id) === owner &&
-        m.text?.trim() &&
-        m.text.trim() !== '/start' &&
-        !pairingPhrase.test(m.text.trim())
+        m.text &&
+        isTelegramTask(m.text)
       )
         items.push({ id: String(id), text: m.text });
     }
@@ -305,7 +310,8 @@ export async function readChat(
       if (m.author.id === owner && !m.author.bot && m.content.trim())
         items.push({ id: m.id, text: m.content });
     }
-    return { items, cursor: newest ? String(newest) : cursor };
+    // Only the first read requests recent history. An empty first page still starts forward paging.
+    return { items, cursor: String(newest) };
   }
   return readSlack(cfg, cursor, read);
 }
