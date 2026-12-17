@@ -117,18 +117,25 @@ function parseJsonlFile(filePath: string, now: number): Audit | null {
 }
 
 export function parseAudit(text: string, filePath: string, now: number): Audit | null {
-  let rows: LogRow[];
-  try {
-    rows = text
-      .split('\n')
-      .slice(0, -1)
-      .map((line) => JSON.parse(line));
-  } catch {
-    return null;
+  // Ignore an in-flight append only while the session is still open. Keep a
+  // recognizable run visible if a completed line after its header is damaged.
+  const lines = text.split('\n');
+  const tail = lines.pop();
+  const rows: LogRow[] = [];
+  for (const line of lines) {
+    try {
+      rows.push(JSON.parse(line));
+    } catch {
+      rows.push({ event: 'interrupted' });
+      break;
+    }
   }
   const first = rows[0];
   if (
-    !first?.at ||
+    typeof first?.at !== 'string' ||
+    !Number.isFinite(Date.parse(first.at)) ||
+    typeof first.session !== 'string' ||
+    !/^[a-f0-9]{16}$/.test(first.session) ||
     first.event !== 'start' ||
     !first.id ||
     !/^[a-f0-9]{16}$/.test(first.id) ||
@@ -137,7 +144,7 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
     return null;
   const start = Date.parse(first.at);
   const out: Audit = {
-    session: first.session!,
+    session: first.session,
     id: first.id,
     started: first.at,
     last: first.at,
@@ -157,6 +164,7 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
     return out;
   };
   if (
+    typeof first.elapsedMs !== 'number' ||
     first.intervalMs !== 900000 ||
     !/^[a-f0-9]{40}$/.test(first.baseRevision ?? '') ||
     ![first.digest, first.hash].every((x) => /^[a-f0-9]{64}$/.test(x ?? ''))
@@ -169,7 +177,7 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
   let baseline: LogRow | undefined;
   for (const row of rows) {
     if (
-      !row?.at ||
+      typeof row?.at !== 'string' ||
       row.id !== out.id ||
       row.session !== out.session ||
       row.pass !== out.passes ||
@@ -262,12 +270,13 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
       pending = undefined;
     } else if (row.event === 'finished') {
       if (
+        !!tail ||
         row !== rows.at(-1) ||
         out.passes !== 29 ||
         row.passes !== 29 ||
         row.inputs !== 8700 ||
         stage !== 0 ||
-        elapsed < 25200000 ||
+        elapsed - first.elapsedMs < 25200000 ||
         at - start < 25200000
       )
         return reject();

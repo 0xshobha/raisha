@@ -194,6 +194,15 @@ test('partial log, stalled log, gaps, and terminal pass are distinguished', () =
   assert.equal(a.status, 'complete');
   assert.equal(a.tested, 8700);
   assert.equal(a.candidateMisses, 29);
+  for (const damage of [
+    text + finish + '{',
+    text + finish + 'truncated\n',
+    text.replace(row(2, 'review', { review: 'fixture' }), 'invalid\n') + finish,
+    text.replaceAll('"elapsedMs":0,', '"elapsedMs":50,') + finish,
+  ]) {
+    writeFileSync(path, damage);
+    assert.equal(audits(home, end)[0]?.status, 'interrupted');
+  }
   const insertRetry = (name: string, count = 1, run = 0) => {
     const step = (state: string, id: number) =>
       row(0, 'omega', {

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Agenda } from '../src/agenda.ts';
 import { overnight } from '../src/morning.ts';
 import { day } from '../src/time.ts';
-import type { Audit } from '../src/audit.ts';
+import { parseAudit, type Audit } from '../src/audit.ts';
 
 const now = Date.parse('2026-12-18T08:00:00+05:30');
 const iso = (offset: number) => new Date(now + offset).toISOString();
@@ -90,4 +90,24 @@ test('the scheduled snapshot survives a restart, reflects stalled progress and s
   t.after(() => other.close());
   await other.apply({ action: 'routine', job: 'brief', op: 'run' });
   assert.doesNotMatch(other.view().jobs.brief.result!, /audit/);
+});
+
+test('a damaged newer run remains visible instead of announcing a previous success', () => {
+  const start = {
+    session: 'fedcba9876543210',
+    id: record.id,
+    event: 'start',
+    at: iso(-900000),
+    pass: 0,
+    elapsedMs: 0,
+    intervalMs: 900000,
+    baseRevision: 'a'.repeat(40),
+    digest: 'b'.repeat(64),
+    hash: 'c'.repeat(64),
+  };
+  const latest = parseAudit(JSON.stringify(start) + '\n{"event":\n', start.session + '.jsonl', now);
+  assert.ok(latest);
+  const message = overnight([record, latest], now);
+  assert.match(message, /Latest audit interrupted.*0 of 29/);
+  assert.doesNotMatch(message, /8700|complete/);
 });
