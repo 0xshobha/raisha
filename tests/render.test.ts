@@ -1,0 +1,109 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Checks } from '../src/Checks.tsx';
+import { Changes } from '../src/Changes.tsx';
+import { Activity } from '../src/Activity.tsx';
+import Brief from '../src/Brief.tsx';
+import { Composer } from '../src/Composer.tsx';
+import type { Shift } from '../src/store.ts';
+import type { Workspace } from '../src/workspace.ts';
+
+const time = '2026-12-17T09:00:00Z';
+function sample(): Shift {
+  return {
+    id: 'a'.repeat(16),
+    mode: 'repair',
+    source: 'estimate.mjs',
+    sample: true,
+    createdAt: time,
+    updatedAt: time,
+    question: 'Check the documented unit',
+    digest: 'b'.repeat(64),
+    revision: 'c'.repeat(40),
+    state: 'held',
+    events: [{ at: time, step: 'resume', detail: 'worker' }],
+    baseline: [
+      { input: 1800, actual: 1800, expected: 30 },
+      { input: 0, actual: 0, expected: 0 },
+    ],
+    after: [
+      { input: 1800, actual: 30, expected: 30 },
+      { input: 0, actual: 0, expected: 0 },
+    ],
+    patch: '--- a/estimate.mjs\n+++ b/estimate.mjs\n@@ -1 +1 @@\n-old\n+new\n',
+    hash: 'd'.repeat(64),
+    regression: { red: true, green: true, before: 'error', after: 'pass' },
+    decision: 'Cloud review pending.',
+    review: 'Private interpretation',
+  };
+}
+test('a saved review shows the measurements and recovery without owner controls or private notes', () => {
+  const s = sample();
+  delete s.review;
+  s.question = '';
+  const content = renderToStaticMarkup(createElement(Brief, { s, audio: 'audio', name: 'Saved review' }));
+  assert.match(content, /30 minutes instead of 1,800. Cloud review pending/);
+  s.baseline![0].actual = 120;
+  const other = renderToStaticMarkup(createElement(Brief, { s, audio: 'audio', name: 'Saved review' }));
+  assert.doesNotMatch(other, /instead of 1,800/);
+  assert.match(content, /Recovered from checkpoint/);
+  assert.match(content, /1 of 2 cases failed/);
+  assert.match(content, /Awaiting SonarQube analysis/);
+  assert.doesNotMatch(
+    content,
+    /Keep for review|Set aside|Start follow-up|Review notes|Rename shift|Private interpretation/,
+  );
+});
+test('a broken case stays prominent even when the headline example is fixed', () => {
+  const s = sample();
+  s.after![1].actual = 1;
+  s.decision = 'One case still fails';
+  const brief = renderToStaticMarkup(createElement(Brief, { s, name: 'Review' }));
+  assert.match(brief, /<h2>One case still fails<\/h2>/);
+  const table = renderToStaticMarkup(createElement(Checks, { s }));
+  assert.match(table, /Regressed \(1\)/);
+  assert.match(table, /Fixed \(1\)/);
+  assert.doesNotMatch(table, /Still failing \(1\)/);
+});
+test('the patch and timeline render source and event content as text', () => {
+  const s = sample();
+  s.events.push({ at: time, step: 'scope', detail: '<script>unsafe</script>' });
+  const activity = renderToStaticMarkup(createElement(Activity, { s }));
+  assert.match(activity, /Resumed from checkpoint/);
+  assert.match(activity, /&lt;script&gt;/);
+  const diff = renderToStaticMarkup(
+    createElement(Changes, { hash: s.hash!, patch: s.patch!.replace('+new', '+<script>unsafe</script>') }),
+  );
+  assert.match(diff, /estimate.mjs/);
+  assert.match(diff, /&lt;script&gt;/);
+  assert.doesNotMatch(activity + diff, /<script>/);
+});
+test('a follow-up cannot use a changed target and never inherits repair permission', () => {
+  const parent = sample();
+  const data: Workspace = {
+    model: true,
+    tirion: true,
+    sandbox: true,
+    voice: true,
+    sonar: false,
+    sample: true,
+    source: parent.source,
+    digest: 'new snapshot',
+    cases: 2,
+    contract: '',
+    error: '',
+    active: [],
+    audits: [],
+    meta: {},
+    shifts: [parent],
+  };
+  const html = renderToStaticMarkup(
+    createElement(Composer, { data, parent, busy: false, start: () => assert.fail('unexpected submit') }),
+  );
+  assert.match(html, /source changed/);
+  assert.match(html, /aria-pressed="true"[^>]*>Local checks/);
+  assert.match(html, /aria-pressed="false"[^>]*>Propose a fix/);
+  assert.match(html, /disabled="">Start shift/);
+});

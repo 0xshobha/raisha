@@ -53,10 +53,15 @@ type Props = {
   update?: (action: string, body?: object, message?: string) => Promise<boolean>;
   go?: (path: string) => void;
 };
-export function reviewHeadline(s: Shift, checksPassed: boolean, correctedExample: boolean) {
+export function reviewHeadline(
+  s: Shift,
+  checksPassed: boolean,
+  correctedExample: boolean,
+  reviewed = Boolean(s.review),
+) {
   if (s.invalid) return 'Saved evidence changed';
   if (s.candidateGate?.state === 'failed') return 'SonarQube flagged this patch. Keep it on hold.';
-  if (s.patch && checksPassed && correctedExample && s.review && ['held', 'review'].includes(s.state)) {
+  if (s.patch && checksPassed && correctedExample && reviewed && ['held', 'review'].includes(s.state)) {
     return s.candidateGate?.state === 'passed'
       ? '30 minutes for 1,800 seconds. Ready for review.'
       : '30 minutes instead of 1,800. Cloud review pending.';
@@ -113,7 +118,8 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
   const readout = reviewHeadline(
     s,
     checkOK,
-    sample && highlighted?.input === 1800 && changed?.actual === 30,
+    sample && highlighted?.input === 1800 && highlighted.actual === 1800 && changed?.actual === 30,
+    hasReview,
   );
   const send = (question: string) => {
     ask(question);
