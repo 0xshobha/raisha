@@ -49,7 +49,7 @@ export function auditReport({ report: r, intervals }: ReturnType<typeof replayEv
             httpEquiv="Content-Security-Policy"
             content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
           />
-          <title>Raisha · {state} · Delivery replay</title>
+          <title>{`Raisha · ${state} · Delivery replay`}</title>
           <style>{css}</style>
         </head>
         <body>

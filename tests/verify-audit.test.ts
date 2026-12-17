@@ -99,6 +99,7 @@ test('offline replay requires matching Git files, regression, measurements, elap
   const evidence = replayEvidence(path, candidate, repo);
   const good = evidence.report;
   const html = auditReport(evidence);
+  assert.ok(html.includes('<title>Raisha · Complete · Delivery replay</title>'));
   assert.match(html, /Complete · 29\/29/);
   assert.match(html, /8400–8699/);
   assert.ok(html.includes(good.logSha256));
