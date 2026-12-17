@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 const messages = {
   temporary: 'The provider is temporarily unavailable.',
@@ -103,6 +104,29 @@ export function checkSlack(data: unknown) {
     throw new InboxFault('access');
   throw new InboxFault('configuration');
 }
+const timeoutCause = z.object({ code: z.literal('ETIMEDOUT') });
+async function sendWithReadRetry(
+  send: typeof fetch,
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit,
+) {
+  try {
+    return await send(input, init);
+  } catch (error) {
+    if (
+      !(error instanceof TypeError) ||
+      !timeoutCause.safeParse(error.cause).success ||
+      typeof input !== 'string' ||
+      (init.method ?? 'GET') !== 'GET' ||
+      init.body != null
+    )
+      throw error;
+    // Retain the request's original deadline and the worker's cancellation signal.
+    await delay(400, undefined, { signal: init.signal ?? undefined });
+    return send(input, init);
+  }
+}
+
 export function inboxTransport(send: typeof fetch, signal?: AbortSignal): typeof fetch {
   return async (input, init) => {
     signal?.throwIfAborted();
@@ -110,7 +134,7 @@ export function inboxTransport(send: typeof fetch, signal?: AbortSignal): typeof
       signal && init?.signal ? AbortSignal.any([signal, init.signal]) : (signal ?? init?.signal);
     let res: Response;
     try {
-      res = await send(input, { ...init, signal: active });
+      res = await sendWithReadRetry(send, input, { ...init, signal: active });
     } catch {
       signal?.throwIfAborted();
       throw new InboxFault('temporary');

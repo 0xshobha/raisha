@@ -298,6 +298,57 @@ test('provider retry timing is bounded, and Google access failures are distinct 
   assert.equal(response.status, 404);
 });
 
+const connectTimeout = () => new TypeError('fetch failed', { cause: { code: 'ETIMEDOUT' } });
+
+test('a Telegram connection timeout retries the same offset once within the original deadline', async () => {
+  const updates: string[] = [];
+  const deadlines: (AbortSignal | null | undefined)[] = [];
+  const send = inboxTransport(async (input, init) => {
+    if (String(input).endsWith('/getMe')) return Response.json(bot);
+    updates.push(String(input));
+    deadlines.push(init?.signal);
+    if (updates.length === 1) throw connectTimeout();
+    return Response.json({ ok: true, result: [{ update_id: 12, message }] });
+  });
+  const batch = await readChat('telegram', tg, '12', send);
+  assert.equal(batch.items.length, 1);
+  assert.equal(batch.cursor, '13');
+  assert.equal(updates.length, 2);
+  assert.ok(updates[0].endsWith('offset=12') && updates[0] === updates[1]);
+  assert.ok(deadlines[0] && deadlines[0] === deadlines[1]);
+});
+
+test('connection timeouts stop after one retry and never replay a POST or a response', async () => {
+  const url = 'https://example.invalid';
+  let attempts = 0;
+  const timeout = inboxTransport(async () => {
+    attempts++;
+    throw connectTimeout();
+  });
+  await assert.rejects(timeout(url), { kind: 'temporary' });
+  assert.equal(attempts, 2);
+  await assert.rejects(timeout(url, { method: 'POST', body: 'sample' }), { kind: 'temporary' });
+  assert.equal(attempts, 3);
+  const throttled = inboxTransport(async () => {
+    attempts++;
+    return new Response(null, { status: 429, headers: { 'Retry-After': '60' } });
+  });
+  await assert.rejects(throttled(url), { kind: 'temporary', retryMs: 60000 });
+  assert.equal(attempts, 4);
+});
+
+test('pausing a source cancels a pending connection retry', async () => {
+  const controller = new AbortController();
+  let attempts = 0;
+  const send = inboxTransport(async () => {
+    attempts++;
+    setImmediate(() => controller.abort());
+    throw connectTimeout();
+  }, controller.signal);
+  await assert.rejects(send('https://example.invalid'), { name: 'AbortError' });
+  assert.equal(attempts, 1);
+});
+
 test('Gmail checks the mailbox and list without requesting subject headers', async () => {
   const ok = queue(googleGrant, me, { resultSizeEstimate: 0 });
   await verifyGmail(client, 'offline', ok.send);
