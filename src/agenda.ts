@@ -79,7 +79,7 @@ export const command = z.discriminatedUnion('action', [
     .object({
       action: z.literal('task'),
       ...match,
-      op: z.enum(['complete', 'reopen', 'star', 'archive', 'restore', 'snooze', 'tomorrow']),
+      op: z.enum(['complete', 'reopen', 'star', 'archive', 'restore', 'snooze', 'tomorrow', 'once']),
     })
     .strict(),
   z
@@ -271,6 +271,10 @@ function changeTask(
         detail: next ? 'Completed and rescheduled' : 'Completed',
         task: t.id,
       });
+    }
+    if (c.op === 'once') {
+      t.repeat = 'once';
+      delete t.scheduledDue;
     }
     if (c.op === 'reopen') {
       t.completed = null;

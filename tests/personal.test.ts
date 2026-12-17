@@ -155,3 +155,37 @@ test('DM focus uses local ordering, private references and no titles in audio or
   empty.accept({ text: '!plan', sent: now }, () => assert.fail());
   assert.match(empty.summary(now, 0)!.text, /Nothing to work/);
 });
+
+test('chat lists reach page 400 without leaking titles or mixing in closed tasks', () => {
+  const rows = Array.from({ length: 2000 }, (_, i) =>
+    task('Private title', { id: String(i), due: now - i * 60000, repeat: 'weekdays', starred: true }),
+  );
+  const ask = (query: string) => {
+    const batch = new ChatBatch(
+      [
+        task('Archived', { archived: true, starred: true }),
+        task('Closed', { completed: now, starred: true }),
+        ...rows,
+      ],
+      now,
+      false,
+    );
+    for (const text of ['!voice plan', query])
+      assert.equal(
+        batch.accept({ text, sent: now }, () => assert.fail()),
+        undefined,
+      );
+    const reply = batch.summary(now, 0, true)!;
+    assert.doesNotMatch(JSON.stringify(reply), /Private|Archived|Closed/);
+    assert.doesNotMatch(reply.speech, /[a-f0-9]{8}/);
+    assert.ok(reply.text.length <= 1000);
+    return reply.text;
+  };
+  for (const query of ['!tasks 400', '!tasks starred 400', '!tasks repeat 400', '!tasks due 400']) {
+    const text = ask(query);
+    assert.match(text, /Page 400 of 400/);
+    assert.equal(text.match(/^[a-f0-9]{8} · starred · weekdays · due/gm)?.length, 5);
+  }
+  assert.match(ask('!tasks starred 401'), /Last page is 400. Try !tasks starred 400/);
+  assert.match(ask('!tasks repeat 399'), /Next !tasks repeat 400/);
+});

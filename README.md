@@ -95,13 +95,14 @@ Try **Remind me in 30 minutes to check the build**. Raisha measures the delay fr
 
 For repeating tasks, send **Remind me every weekday at 09:00 to review the queue** or **Remind me every day at 18:30 to close the day**. Use 24-hour India time. The first occurrence is the next matching time after sending. If the worker was asleep, you get one overdue task. Completing it advances to the next future slot. Snoozing or moving a task to tomorrow changes just that occurrence. Edit the time or repetition in Today to change the schedule. Creating a reminder does not turn on outbound alerts.
 
-Send `!tasks` for up to five recent open references in this conversation. Use a current reference in place of `abcd1234` below.
+Send `!tasks` for the five newest open references in this conversation, then `!tasks 2` for the next page. Filter with `!tasks due`, `!tasks starred` or `!tasks repeat`. Due and repeating lists start with the earliest deadline. Add a page number after a filter, for example `!tasks repeat 2`. Each request reads the current list. Use a current reference in place of `abcd1234` below.
 
 | DM | Result |
 | --- | --- |
 | `!star abcd1234` or `!unstar abcd1234` | Change priority. |
 | `!snooze abcd1234` | Set the deadline to one hour after processing. |
 | `!tomorrow abcd1234` | Move the deadline to 8 am IST tomorrow. |
+| `!once abcd1234` | Stop repeating and keep the current deadline, including any snooze. |
 | `!done abcd1234` | Complete the task or advance its repeating deadline. |
 
 A change invalidates the old reference. Use the replacement in the confirmation, or request `!tasks` again. If two tasks are hard to tell apart by time, use Today to check their titles before making changes.

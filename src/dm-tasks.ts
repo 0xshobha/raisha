@@ -4,16 +4,16 @@ import { focus } from './focus.ts';
 import type { Reply } from './dm.ts';
 import { nextDaily, routineTime } from './time.ts';
 
-type Action = 'done' | 'star' | 'unstar' | 'snooze' | 'tomorrow';
-type Change = (task: Task, op: 'complete' | 'star' | 'snooze' | 'tomorrow') => void;
+type Action = 'done' | 'star' | 'unstar' | 'snooze' | 'tomorrow' | 'once';
+type Change = (task: Task, op: 'complete' | 'star' | 'snooze' | 'tomorrow' | 'once') => void;
 type Item = { text: string; sent?: number };
 type Draft = { title: string; due?: number; repeat?: 'daily' | 'weekdays' };
 const help =
-  'Send !check or !voice check for an approved local check. Send !plan for focus blocks, !voice plan to hear them, !brief for counts, !voice for audio or !tasks for open references. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build” or “Remind me every weekday at 09:00 to review” (IST).';
+  'Send !check or !voice check for an approved local check. Send !plan for focus blocks, !voice plan to hear them, !brief for counts, !voice for audio or !tasks for open references. Try !tasks 2, !tasks due, !tasks starred or !tasks repeat. Use !once with a reference to stop repeating and keep the current deadline. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build” or “Remind me every weekday at 09:00 to review” (IST).';
 const missing = 'No matching open task. Check !tasks for current references.';
 const recurring = /^remind me every (day|weekday) at ((?:[01]\d|2[0-3]):[0-5]\d) to (.+)$/i;
 const duration = /^remind me in ([1-9]\d{0,4}) (minute|hour|day)s? to (.+)$/i;
-const action = /^!(done|star|unstar|snooze|tomorrow) ([a-f0-9]{8})$/i;
+const action = /^!(done|star|unstar|snooze|tomorrow|once) ([a-f0-9]{8})$/i;
 
 function reference(task: Task) {
   return createHash('sha256')
@@ -31,12 +31,38 @@ function line(task: Task) {
   );
 }
 
+const taskQuery = /^!tasks(?: (due|starred|repeat))?(?: ([1-9]\d{0,2}))?$/;
+function taskPage(open: Task[], at: number, query: string) {
+  const match = taskQuery.exec(query);
+  if (!match) return ['Use !tasks, !tasks 2 or a filter like !tasks repeat 2.'];
+  const [, filter, index] = match;
+  const page = Number(index ?? 1);
+  const entries = open.filter((t) => {
+    if (filter === 'due') return t.due !== null && t.due <= at;
+    if (filter === 'repeat') return t.repeat !== 'once';
+    if (filter === 'starred') return t.starred;
+    return true;
+  });
+  if (filter === 'due' || filter === 'repeat')
+    entries.sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity));
+  const command = filter ? '!tasks ' + filter : '!tasks';
+  const pages = Math.ceil(entries.length / 5);
+  if (!pages) return ['No matching open tasks.'];
+  if (page > pages) return ['Last page is ' + pages + '. Try ' + command + ' ' + pages + '.'];
+  const rows = entries.slice((page - 1) * 5, page * 5).map(line);
+  if (pages > 1)
+    rows.unshift(
+      'Page ' + page + ' of ' + pages + (page < pages ? ' · Next ' + command + ' ' + (page + 1) : ''),
+    );
+  return rows;
+}
+
 // Only tasks linked to this exact connection are passed here. No titles go into replies.
 export class ChatBatch {
   private readonly notes: string[] = [];
   private voice = false;
   private requested = false;
-  private list = false;
+  private list?: string;
   private checkSent?: number;
   private planning = false;
   private showHelp = false;
@@ -49,6 +75,11 @@ export class ChatBatch {
     const matches = this.tasks.filter((t) => !t.completed && !t.archived && reference(t) === ref);
     if (matches.length !== 1) return missing;
     const [task] = matches;
+    if (op === 'once') {
+      if (task.repeat === 'once') return 'Already a one-time task ' + line(task);
+      change(task, 'once');
+      return 'Repeat stopped. ' + line(task);
+    }
     if (op === 'star' || op === 'unstar') {
       if (task.starred !== (op === 'star')) change(task, 'star');
       return (task.starred ? 'Starred ' : 'Unstarred ') + line(task);
@@ -61,9 +92,8 @@ export class ChatBatch {
     const text = item.text,
       cmd = text.toLowerCase();
     const sent = item.sent ?? 0;
-    const control = /^!(check|plan|voice|brief|tasks|help|done|star|unstar|snooze|tomorrow)(?:\s|$)/i.test(
-      text,
-    );
+    const control =
+      /^!(check|plan|voice|brief|tasks|help|done|star|unstar|snooze|tomorrow|once)(?:\s|$)/i.test(text);
     const cutoff = control && this.telegram ? Math.floor(this.since / 1000) * 1000 : this.since;
     if (sent < cutoff) return control ? undefined : { title: text };
     if (cmd === '!check' || cmd === '!voice check') {
@@ -79,7 +109,7 @@ export class ChatBatch {
         this.planning = true;
         if (cmd === '!voice plan') this.voice = true;
       } else if (cmd === '!voice') this.voice = true;
-      else if (cmd === '!tasks') this.list = true;
+      else if (/^!tasks(?:\s|$)/.test(cmd)) this.list = cmd;
       else if (cmd !== '!brief') this.showHelp = true;
       return;
     }
@@ -138,10 +168,7 @@ export class ChatBatch {
         notes.push(minutes + ' min · ' + line(task));
       }
     }
-    if (this.list) {
-      notes.push(...open.slice(0, 5).map(line));
-      if (open.length > 5) notes.push('Showing the latest five. See Today for the rest.');
-    }
+    if (this.list) notes.unshift(...taskPage(open, at, this.list));
     return {
       voice: this.voice,
       checkSent: this.checkSent,
