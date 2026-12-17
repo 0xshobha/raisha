@@ -193,3 +193,56 @@ test('the HTTP agenda requires pairing once connected and never returns a secret
   await post({ action: 'lock' }, cookie);
   assert.equal((await post(read, cookie)).code, 401);
 });
+
+test('pausing an active plan holds its lease even from a second worker', async (t) => {
+  const deferred = Promise.withResolvers<string>();
+  let starts = 0;
+  const build = () =>
+    new Agenda(
+      join(home, 'plans'),
+      new Connections(),
+      async () => {
+        starts++;
+        return deferred.promise;
+      },
+      now,
+    );
+  const first = build(),
+    second = build();
+  t.after(() => {
+    first.close();
+    second.close();
+  });
+  const started = first.apply(job('plan'));
+  await second.apply(job('plan', 'pause'));
+  await assert.rejects(second.apply(job('plan')), /Already working/);
+  assert.equal(starts, 1);
+  deferred.resolve('Late plan');
+  await started;
+  assert.equal(second.view().jobs.plan.result, undefined);
+  await second.apply(job('plan'));
+  assert.equal(starts, 2);
+});
+test('capacity rolls back a feed page and archiving frees room for its retry', async (t) => {
+  const v = new Connections(join(home, 'capacity-vault'));
+  const a = new Agenda(join(home, 'capacity'), v, undefined, now);
+  t.after(() => a.close());
+  for (let i = 0; i < 20; i++)
+    await a.apply({
+      action: 'import',
+      text: Array.from({ length: 100 }, (_, n) => i + '-' + n).join('\n'),
+    });
+  v.poll = async (_kind, previous) => {
+    assert.equal(previous, undefined);
+    return { cursor: 'end', bound: 'first', items: [{ id: 'task', text: 'New task' }] };
+  };
+  await a.apply(job('telegram'));
+  const { tasks, jobs } = a.view();
+  assert.match(jobs.telegram.error!, /2,000/);
+  assert.equal(tasks.length, 2000);
+  await a.apply({ action: 'task', op: 'archive', id: tasks[0].id, version: 0 });
+  await a.apply(job('telegram'));
+  assert.equal(a.view().tasks[0].title, 'New task');
+  assert.equal(a.view().jobs.telegram.result, '1 new task');
+  await assert.rejects(a.apply({ action: 'task', op: 'restore', id: tasks[0].id, version: 1 }), /2,000/);
+});

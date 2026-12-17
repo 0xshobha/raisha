@@ -77,8 +77,16 @@ function log(s: State, event: Entry) {
   s.history.unshift(event);
   s.history.length = Math.min(s.history.length, 100);
 }
+export class AgendaFull extends Error {
+  constructor() {
+    super('Limit of 2,000 open tasks. Complete or archive some tasks and try again.');
+  }
+}
+export class StaleTask extends Error {}
+function checkCapacity(s: State, adding: number) {
+  if (s.tasks.filter((t) => !t.completed && !t.archived).length + adding > 2000) throw new AgendaFull();
+}
 function append(s: State, t: Pick<Task, 'title' | 'source'>, now: number) {
-  if (s.tasks.length >= 2000) throw Error('Agenda full');
   const task: Task = {
     id: randomUUID(),
     note: '',
@@ -99,6 +107,7 @@ function changeTask(s: State, c: Exclude<z.infer<typeof command>, { action: 'rou
   if (c.action === 'import') {
     const titles = new Set(s.tasks.filter((t) => !t.completed && !t.archived).map((t) => t.title));
     const items = parseList(c.text).filter((t) => !titles.has(t));
+    checkCapacity(s, items.length);
     for (const title of items.toReversed()) append(s, { title, source: 'import' }, now);
     log(s, { at: now, kind: 'task', detail: 'Imported ' + items.length + ' tasks' });
     return;
@@ -106,12 +115,17 @@ function changeTask(s: State, c: Exclude<z.infer<typeof command>, { action: 'rou
   if ((c.action === 'edit' || c.action === 'add') && c.repeat !== 'once' && !c.due)
     throw Error('Missing date');
   if (c.action === 'add') {
+    checkCapacity(s, 1);
     const t = append(s, { title: c.title, source: 'local' }, now);
     Object.assign(t, { due: c.due, repeat: c.repeat, note: c.note, starred: c.starred });
     return;
   }
   const t = s.tasks.find((a) => a.id === c.id);
-  if (!t || t.version !== c.version) throw Error('Task changed');
+  if (!t || t.version !== c.version)
+    throw new StaleTask(
+      'This task changed. Copy your draft, then reopen the task to see the latest version.',
+    );
+  const wasOpen = !t.archived && !t.completed;
   if (c.action === 'edit') {
     if (t.due !== c.due) t.notified = false;
     Object.assign(t, { title: c.title, due: c.due, repeat: c.repeat, note: c.note, starred: c.starred });
@@ -142,6 +156,7 @@ function changeTask(s: State, c: Exclude<z.infer<typeof command>, { action: 'rou
       t.notified = false;
     }
   }
+  if (!wasOpen && !t.archived && !t.completed) checkCapacity(s, 0);
   t.version++;
 }
 function workload(tasks: Task[], now: number): Load {
@@ -159,6 +174,7 @@ type Result = { detail: string; batch?: Awaited<ReturnType<Connections['poll']>>
 export class Agenda {
   private db: DatabaseSync;
   private beat = 0;
+  private readonly active = new Map<string, AbortController>();
   private timer?: ReturnType<typeof setInterval>;
   private stopped = false;
   constructor(
@@ -236,7 +252,10 @@ export class Agenda {
       const j = s.jobs[kind];
       if (c.op === 'pause') {
         j.enabled = false;
-        delete j.lease;
+        if (j.lease) {
+          j.lease.cancelled = true;
+          this.active.get(j.lease.id)?.abort();
+        }
         return;
       }
       if (j.enabled) return;
@@ -257,7 +276,7 @@ export class Agenda {
         if (manual) throw Error('Already working');
         return;
       }
-      if (j.lease && kind === 'plan') {
+      if (j.lease && !j.lease.cancelled && kind === 'plan') {
         delete j.lease;
         j.error = 'Plan interrupted. Run it again when ready.';
         j.next = morning(now);
@@ -268,7 +287,7 @@ export class Agenda {
       return { s, id: j.lease.id };
     });
   }
-  private async execute(kind: Job, s: State): Promise<Result> {
+  private async execute(kind: Job, s: State, signal: AbortSignal): Promise<Result> {
     if (kind === 'check') {
       const scope = target();
       if (scope.digest !== s.digest) throw Error('Changed contract');
@@ -279,7 +298,7 @@ export class Agenda {
     }
     if (kind === 'brief' || kind === 'plan') {
       const counts = workload(s.tasks, this.clock());
-      if (kind === 'plan') return { detail: await this.planner(counts) };
+      if (kind === 'plan') return { detail: await this.planner(counts, signal) };
       return {
         detail:
           counts.open +
@@ -294,13 +313,21 @@ export class Agenda {
     }
     return { detail: '', batch: await this.vault.poll(kind, s.previous[kind]) };
   }
-  private settle(kind: Job, id: string, result?: Result) {
+  private settle(kind: Job, id: string, result?: Result, error?: unknown) {
     if (this.stopped) return;
     this.transaction((s) => {
       const j = s.jobs[kind],
         at = this.clock();
       if (j.lease?.id !== id) return;
+      const cancelled = j.lease.cancelled;
       delete j.lease;
+      if (cancelled) return;
+      if (error instanceof AgendaFull) {
+        j.enabled = false;
+        j.error = error.message;
+        log(s, { kind, at, detail: error.message });
+        return;
+      }
       if (!result) {
         j.failures++;
         const reason =
@@ -329,6 +356,7 @@ export class Agenda {
             count++;
           }
         }
+        checkCapacity(s, 0);
         s.previous[kind as Feed] = { cursor, bound };
         detail = count + ' new ' + (count === 1 ? 'task' : 'tasks');
       }
@@ -343,11 +371,15 @@ export class Agenda {
   private async run(kind: Job, manual = false) {
     const claimed = this.claim(kind, manual);
     if (!claimed) return;
+    const controller = new AbortController();
+    this.active.set(claimed.id, controller);
     try {
-      const result = await this.execute(kind, claimed.s);
+      const result = await this.execute(kind, claimed.s, controller.signal);
       this.settle(kind, claimed.id, result);
-    } catch {
-      this.settle(kind, claimed.id);
+    } catch (error) {
+      this.settle(kind, claimed.id, undefined, error);
+    } finally {
+      this.active.delete(claimed.id);
     }
   }
   async tick() {
@@ -383,6 +415,7 @@ export class Agenda {
   }
   close() {
     this.stopped = true;
+    for (const controller of this.active.values()) controller.abort();
     clearInterval(this.timer);
     this.db.close();
   }

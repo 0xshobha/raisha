@@ -1,4 +1,4 @@
-import { Agenda } from './agenda.ts';
+import { Agenda, AgendaFull, StaleTask } from './agenda.ts';
 import { feeds } from './agenda-types.ts';
 import { z } from 'zod';
 import { canDecide, editMeta, overview, checked } from './workspace.ts';
@@ -266,7 +266,9 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse) {
     } else if (action !== 'read' && action !== 'pair') {
       await app.apply(body);
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof AgendaFull || error instanceof StaleTask)
+      return sendError(res, 409, error.message);
     return sendError(
       res,
       400,

@@ -18,7 +18,7 @@ export type Load = {
   interruptions: number;
 };
 
-export async function plan(load: Load): Promise<string> {
+export async function plan(load: Load, external?: AbortSignal): Promise<string> {
   const model = 'google:gemini-2.5-flash';
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY is required for the planning agent.');
@@ -70,7 +70,7 @@ export async function plan(load: Load): Promise<string> {
     const result = await runner.run(workflow.workflow, {
       sessionId: runId,
       input: runInput,
-      signal: controller.signal,
+      signal: external ? AbortSignal.any([controller.signal, external]) : controller.signal,
     });
     if (result.status !== 'succeeded') {
       const reason = result.steps.find((s) => s.error)?.error;
