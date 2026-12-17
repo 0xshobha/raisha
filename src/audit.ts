@@ -1,3 +1,4 @@
+import { dailyLimit } from './audit-limit.ts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -11,6 +12,8 @@ export interface Audit {
   retries: number;
   originalMisses: number;
   candidateMisses: number;
+  failedStep?: 'inspect' | 'review';
+  retryAfter?: number;
   status: 'running' | 'stalled' | 'complete' | 'interrupted';
   intervals: {
     at: string;
@@ -101,6 +104,11 @@ export function audits(dir = auditDirectory(), now = Date.now()): Audit[] {
     const fullPath = path.join(dir, fInfo.filename);
     const auditObj = parseJsonlFile(fullPath, now);
     if (auditObj) {
+      if (auditObj.failedStep && path.basename(dir) === 'runs') {
+        const home = path.resolve(dir) === path.resolve('runs') ? '.raisha' : path.dirname(dir);
+        const retryAfter = dailyLimit(home, auditObj);
+        if (retryAfter) auditObj.retryAfter = retryAfter;
+      }
       results.push(auditObj);
     }
   }
@@ -200,7 +208,9 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
       if (row.event === 'omega') {
         const match =
           typeof row.detail === 'string' &&
-          /^workflow\.step\.(started|finished|retrying) · (workflow_run_[a-f0-9-]+) · /.exec(row.detail);
+          /^workflow\.step\.(started|finished|retrying|failed) · (workflow_run_[a-f0-9-]+) · /.exec(
+            row.detail,
+          );
         if (!match) return reject();
         if (!run) {
           run = match[2];
@@ -208,6 +218,11 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
           used.add(run);
         }
         if (run !== match[2]) return reject();
+        if (match[1] === 'failed') {
+          if ((row.step === 'inspect' || row.step === 'review') && order[stage] === row.step + '.finished')
+            out.failedStep = row.step;
+          return reject();
+        }
         if (match[1] === 'retrying') {
           if (
             retried ||

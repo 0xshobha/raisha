@@ -24,6 +24,7 @@ import {
   X,
   Activity,
 } from 'lucide-react';
+import { auditFailure } from './morning.ts';
 import { Daybook } from './Daybook.tsx';
 import { Composer } from './Composer.tsx';
 import { label, report } from './evidence.ts';
@@ -91,7 +92,8 @@ function AuditView({ d }: { d: Workspace }) {
           {a.status === 'interrupted' && (
             <div className="audit-notice">
               <strong>Partial results saved</strong>
-              <p>Only reviewed batches count. Start a fresh run with the same proposal.</p>
+              {a.failedStep && <p>{auditFailure(a)}</p>}
+              <p>Only reviewed batches count. Check provider availability before starting a fresh run.</p>
               <code>pnpm shift watch {a.id}</code>
             </div>
           )}

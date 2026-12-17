@@ -1,6 +1,26 @@
 import type { Audit } from './audit.ts';
 import { day } from './time.ts';
 
+export function auditFailure(a: Audit) {
+  if (a.status !== 'interrupted' || !a.failedStep) return '';
+  const step = a.failedStep === 'inspect' ? 'investigation' : 'review';
+  const failure = 'Batch ' + (a.passes + 1) + ' stopped during ' + step + '.';
+  if (!a.retryAfter) return failure;
+  const when = new Date(a.retryAfter).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return (
+    failure +
+    ' The daily model quota was exhausted. The provider suggested retrying after ' +
+    when +
+    ' IST.'
+  );
+}
+
 // Report one session. A restarted audit never inherits the previous one's totals.
 export function overnight(records: Audit[], now: number): string {
   const latest = records
@@ -32,6 +52,7 @@ export function overnight(records: Audit[], now: number): string {
       : '',
     retries ? retries + (retries === 1 ? ' model retry.' : ' model retries.') : '',
     candidateMisses ? 'Keep the proposal on hold.' : '',
+    auditFailure(latest),
     action[status],
   ]
     .filter(Boolean)

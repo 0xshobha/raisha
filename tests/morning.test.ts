@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Agenda } from '../src/agenda.ts';
 import { overnight } from '../src/morning.ts';
 import { day } from '../src/time.ts';
-import { parseAudit, type Audit } from '../src/audit.ts';
+import { audits, parseAudit, type Audit } from '../src/audit.ts';
 
 const now = Date.parse('2026-12-18T08:00:00+05:30');
 const iso = (offset: number) => new Date(now + offset).toISOString();
@@ -110,4 +110,83 @@ test('a damaged newer run remains visible instead of announcing a previous succe
   const message = overnight([record, latest], now);
   assert.match(message, /Latest audit interrupted.*0 of 29/);
   assert.doesNotMatch(message, /8700|complete/);
+});
+
+test('only matching private daily quota checkpoints add retry guidance to a failed agent step', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'quota-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'runs');
+  mkdirSync(dir);
+  const { session, id } = record;
+  const path = join(dir, session + '.jsonl');
+  const line = (event: string, data: object = {}) =>
+    JSON.stringify({ session, id, event, at: iso(0), pass: 0, elapsedMs: 0, ...data }) + '\n';
+  const step = (name: string, state: string) =>
+    line('omega', { step: name, detail: 'workflow.step.' + state + ' · workflow_run_123 · fixture' });
+  const start =
+    line('start', {
+      intervalMs: 900000,
+      baseRevision: 'c'.repeat(40),
+      hash: 'a'.repeat(64),
+      digest: 'b'.repeat(64),
+    }) +
+    line('baseline', { fromSeconds: 0, toSeconds: 299, baseline: { misses: 298 } }) +
+    step('input', 'started') +
+    step('input', 'finished') +
+    step('inspect', 'started');
+  writeFileSync(path, start + step('inspect', 'failed') + line('interrupted'));
+  const read = () => audits(dir, now)[0];
+  assert.equal(read().failedStep, 'inspect');
+  assert.equal(read().retryAfter, undefined);
+  const folder = join(root, id, session + '-0');
+  mkdirSync(folder, { recursive: true });
+  const write = (
+    nodeId = 'inspect',
+    quotaId = 'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+    delay = '61s',
+    offset = 0,
+  ) => {
+    const error = {
+      code: 429,
+      status: 'RESOURCE_EXHAUSTED',
+      message: 'private provider details',
+      details: [
+        { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId }] },
+        { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: delay },
+      ],
+    };
+    const failed = {
+      nodeId,
+      kind: 'agent',
+      status: 'failed',
+      error: 'Model provider google:gemini-2.5-flash failed: 429 ' + JSON.stringify([{ error }]),
+    };
+    writeFileSync(
+      join(folder, 'checkpoint.json'),
+      JSON.stringify({
+        phase: 'failed',
+        createdAt: iso(offset),
+        state: { steps: [failed], input: 'hidden task' },
+      }),
+    );
+  };
+  write();
+  assert.equal(read().retryAfter, now + 120000);
+  assert.match(
+    overnight([read()], now),
+    /Batch 1 stopped during investigation.*daily model quota.*8:02 am IST/,
+  );
+  assert.doesNotMatch(JSON.stringify(read()), /private provider|hidden task|googleapis/);
+  write('review');
+  assert.equal(read().retryAfter, undefined);
+  write('inspect', 'RequestsPerMinute');
+  assert.equal(read().retryAfter, undefined);
+  write('inspect', undefined, '90000s');
+  assert.equal(read().retryAfter, undefined);
+  write('inspect', undefined, '61s', 60000);
+  assert.equal(read().retryAfter, undefined);
+  write();
+  writeFileSync(path, start + step('review', 'failed') + line('interrupted'));
+  assert.equal(read().failedStep, undefined);
+  assert.equal(read().retryAfter, undefined);
 });

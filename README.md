@@ -167,7 +167,7 @@ Play or download the local briefing, change playback speed and seek using the ke
 
 Use the sidebar to find a recent shift, pin it, archive it or restore it. The web history shows the 30 most recent runs. Use the CLI with a known ID for older records. Shift titles, issue references and private notes stay outside the Markdown export. An issue link is a reference only. Follow-ups start a new assignment and require a matching source snapshot. A changed input or proposal blocks an owner decision.
 
-Open **Overnight audit** for completed inputs and misses by time range. The display reads the worker log independently and counts a batch after its review finishes. A malformed line after a valid start or extra data after the finish marks that run interrupted. Completion describes the recorded workflow. Use the offline replay below to reproduce the measurements. **Workspace** lists local prerequisites without reading credential values back to the browser.
+Open **Overnight audit** for completed inputs and misses by time range. The display reads the worker log independently and counts a batch after its review finishes. A malformed line after a valid start or extra data after the finish marks that run interrupted. If an agent step fails, the audit and morning briefing name the stage. A matching local checkpoint can supply the daily model quota retry time in India. This is a provider estimate. The private error stays out of the report. Completion describes the recorded workflow. Use the offline replay below to reproduce the measurements. **Workspace** lists local prerequisites without reading credential values back to the browser.
 
 ## Share a saved review
 
