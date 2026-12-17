@@ -4,6 +4,7 @@ const messages = {
   access: 'Access was denied. Check permissions or reconnect the account.',
   configuration: 'Check the account and channel settings before retrying.',
   webhook: 'Telegram needs a dedicated bot without a webhook or another polling client.',
+  phrase: 'Send the code shown below directly to your dedicated bot from one private chat, then try again.',
   backlog:
     'The first 100 Telegram updates have no task from this account. Use a new dedicated bot. No updates were acknowledged.',
   recipient: 'The selected DM does not match your account. Check the member and channel IDs.',

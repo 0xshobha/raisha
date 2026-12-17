@@ -20,6 +20,7 @@ const TelegramUpdateSchema = z.object({
             })
             .optional(),
           text: z.string().optional(),
+          forward_origin: z.unknown().optional(),
         })
         .optional(),
     }),
@@ -87,23 +88,22 @@ const SlackHistorySchema = z.object({
 export type ChatConfig = { token: string; owner: string; channel: string };
 type Batch = { items: { id: string; text: string }[]; cursor: string };
 export function validateChat(kind: 'telegram' | 'slack' | 'discord', cfg: ChatConfig) {
-  if (!/^[A-Za-z0-9_:.=-]{8,500}$/.test(cfg.token)) throw Error('Check bot token');
+  validateToken(kind, cfg.token);
   if (kind === 'slack') {
     if (!cfg.token.startsWith('xoxb-')) throw new InboxFault('bot');
     if (!/^D[A-Z0-9]{2,29}$/.test(cfg.channel) || !/^[UW][A-Z0-9]{2,29}$/.test(cfg.owner))
       throw Error('Invalid Slack DM');
   } else if (!/^[1-9][0-9]{0,21}$/.test(cfg.owner) || !/^[1-9][0-9]{0,21}$/.test(cfg.channel))
     throw Error('Invalid account');
-  if (
-    kind === 'telegram' &&
-    (cfg.channel !== cfg.owner ||
-      !Number.isSafeInteger(Number(cfg.owner)) ||
-      !/^\d+:[\w-]+$/.test(cfg.token))
-  )
+  if (kind === 'telegram' && (cfg.channel !== cfg.owner || !Number.isSafeInteger(Number(cfg.owner))))
     throw Error('Invalid private chat');
 }
 
 type Chat = 'telegram' | 'discord' | 'slack';
+function validateToken(kind: Chat, token: string) {
+  if (!/^[A-Za-z0-9_:.=-]{8,500}$/.test(token) || (kind === 'telegram' && !/^\d+:[\w-]+$/.test(token)))
+    throw new InboxFault('bot');
+}
 type Reader = (url: string, authorization?: string) => Promise<unknown>;
 const slackApi = 'https://slack.com/api/';
 const discordApi = 'https://discord.com/api/v10/';
@@ -166,11 +166,7 @@ export async function verifyChat(kind: Chat, cfg: ChatConfig, send: typeof fetch
   validateChat(kind, cfg);
   const read = reader(kind, send);
   if (kind === 'telegram') {
-    const base = await telegramBot(cfg.token, read);
-    const info = z
-      .object({ ok: z.literal(true), result: z.object({ url: z.string() }) })
-      .parse(await read(base + 'getWebhookInfo'));
-    if (info.result.url) throw new InboxFault('webhook');
+    await pollingBot(cfg.token, read);
     return;
   }
   if (kind === 'discord') {
@@ -182,6 +178,46 @@ export async function verifyChat(kind: Chat, cfg: ChatConfig, send: typeof fetch
     return;
   }
   await slackDm(cfg, read, true);
+}
+
+async function pollingBot(token: string, read: Reader) {
+  const base = await telegramBot(token, read);
+  const info = z
+    .object({ ok: z.literal(true), result: z.object({ url: z.string() }) })
+    .parse(await read(base + 'getWebhookInfo'));
+  if (info.result.url) throw new InboxFault('webhook');
+  return base;
+}
+
+const pairingPhrase = /^raisha-[0-9a-f]{32}$/;
+export async function findTelegramOwner(
+  token: string,
+  phrase: string,
+  send: typeof fetch = fetch,
+): Promise<ChatConfig> {
+  validateToken('telegram', token);
+  if (!pairingPhrase.test(phrase)) throw new InboxFault('phrase');
+  const read = reader('telegram', send);
+  const base = await pollingBot(token, read);
+  // Leaving out offset keeps every update available for the first explicit import.
+  const { result } = TelegramUpdateSchema.parse(await read(base + 'getUpdates?limit=100&timeout=0'));
+  const owners = new Set<string>();
+  for (const { message: m } of result) {
+    if (
+      m?.chat.type === 'private' &&
+      m.from?.is_bot === false &&
+      m.from.id === m.chat.id &&
+      m.forward_origin === undefined &&
+      m.text?.trim() === phrase
+    )
+      owners.add(String(m.from.id));
+  }
+  if (!owners.size && result.length === 100) throw new InboxFault('backlog');
+  if (owners.size !== 1) throw new InboxFault('phrase');
+  const [owner] = owners;
+  const cfg = { token, owner, channel: owner };
+  validateChat('telegram', cfg);
+  return cfg;
 }
 
 export async function readChat(
@@ -211,7 +247,9 @@ export async function readChat(
         m.from &&
         !m.from.is_bot &&
         String(m.from.id) === owner &&
-        m.text?.trim()
+        m.text?.trim() &&
+        m.text.trim() !== '/start' &&
+        !pairingPhrase.test(m.text.trim())
       )
         items.push({ id: String(id), text: m.text });
     }

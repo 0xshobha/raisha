@@ -347,6 +347,18 @@ aside .history {
 .pairing input {
   margin-bottom: 12px;
 }
+.bot-phrase code {
+  display: block;
+  user-select: all;
+  padding: 10px;
+  color: #273854;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 6px;
+}
+.bot-phrase + button {
+  margin: 5px 0 12px;
+}
 .daybook .connection-ok {
   color: #12684d;
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startGoogle, exchange, readGmail, verifyGmail } from '../src/gmail.ts';
 import { inboxTransport, InboxFault } from '../src/inbox-fault.ts';
-import { readChat, verifyChat } from '../src/chat.ts';
+import { readChat, verifyChat, findTelegramOwner } from '../src/chat.ts';
 import { Connections } from '../src/connections.ts';
 import { parseList, advance, morning } from '../src/pace.ts';
 
@@ -359,4 +359,49 @@ test('the first Slack sync requires a bot before requesting a DM', async () => {
     { kind: 'bot' },
   );
   assert.equal(calls.length, 1);
+});
+
+test('Telegram setup finds one private human sender and leaves the update queue intact', async () => {
+  const phrase = 'raisha-' + 'b'.repeat(32);
+  const update = (id: number, text = phrase) => ({
+    update_id: id,
+    message: { ...message, chat: { type: 'private', id }, from: { id, is_bot: false }, text },
+  });
+  const own = update(17);
+  const webhook = { ok: true, result: { url: '' } };
+  const result = [
+    update(11, 'another person'),
+    { ...own, message: { ...own.message, forward_origin: { type: 'user' } } },
+    { ...own, message: { ...own.message, chat: { type: 'group', id: 17 } } },
+    { ...own, message: { ...own.message, from: { id: 17, is_bot: true } } },
+  ];
+  const find = (updates: unknown[]) =>
+    findTelegramOwner(tg.token, phrase, queue(bot, webhook, { ok: true, result: updates }).send);
+  await assert.rejects(find(result), { kind: 'phrase' });
+  await assert.rejects(find([own, update(21)]), { kind: 'phrase' });
+  const good = queue(bot, webhook, { ok: true, result: [...result, own] });
+  assert.deepEqual(await findTelegramOwner(tg.token, phrase, good.send), tg);
+  assert.equal(new URL(good.calls[2].url).searchParams.has('offset'), false);
+  const messages = [own, update(17, '/start'), update(17, 'Review release')].map((u, i) => ({
+    ...u,
+    update_id: i + 101,
+  }));
+  const first = await readChat('telegram', tg, '', queue(bot, { ok: true, result: messages }).send);
+  assert.deepEqual(first, { items: [{ id: '103', text: 'Review release' }], cursor: '104' });
+});
+test('locking the vault during Telegram setup rejects the late match', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'link-private-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const phrase = 'raisha-' + 'a'.repeat(32);
+  const { send } = queue(
+    bot,
+    { ok: true, result: { url: '' } },
+    { ok: true, result: [{ update_id: 1, message: { ...message, text: phrase } }] },
+  );
+  const c = new Connections(dir, send);
+  c.pair(readFileSync(join(dir, 'pair'), 'utf8'));
+  const match = c.linkTelegram({ token: tg.token, phrase });
+  c.lock();
+  await assert.rejects(match);
+  assert.equal(c.status().telegram, false);
 });

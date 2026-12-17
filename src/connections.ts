@@ -15,7 +15,7 @@ import { type Feed, feeds } from './agenda-types.ts';
 import { atomic } from './store.ts';
 import { inboxTransport, InboxFault } from './inbox-fault.ts';
 import { remind } from './reminder.ts';
-import { readChat, validateChat, verifyChat } from './chat.ts';
+import { findTelegramOwner, readChat, validateChat, verifyChat } from './chat.ts';
 import { exchange, readGmail, verifyGmail, startGoogle, type Client } from './gmail.ts';
 
 const chat = z
@@ -121,6 +121,18 @@ export class Connections {
     const cfg = chat.parse(config);
     validateChat(feed, cfg);
     atomic(this.file(feed), cfg);
+  }
+  async linkTelegram(config: unknown) {
+    if (!this.session || Date.now() >= this.expires || this.status().telegram)
+      throw new InboxFault('configuration');
+    const session = this.session;
+    const { token, phrase } = z
+      .object({ token: z.string().trim(), phrase: z.string() })
+      .strict()
+      .parse(config);
+    const cfg = await findTelegramOwner(token, phrase, inboxTransport(this.send));
+    if (this.session !== session || Date.now() >= this.expires) throw new InboxFault('configuration');
+    this.connect('telegram', cfg, '');
   }
   async finish(url: URL) {
     const p = this.pending;

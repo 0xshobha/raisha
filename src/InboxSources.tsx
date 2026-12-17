@@ -84,7 +84,7 @@ const setup = {
   telegram: [
     'BotFather',
     'https://t.me/BotFather',
-    'Create a dedicated bot. Start a private conversation with it, then send a task. Use your personal account ID here.',
+    'Create a dedicated bot and open its private chat. You can link it without looking up your numeric ID.',
   ],
   discord: [
     'Discord Developer Portal',
@@ -128,6 +128,9 @@ function Settings({
   const [manual, toggle] = useState(false);
   const [error, fail] = useState('');
   const [portal, href, help] = setup[feed];
+  const [phrase] = useState(() =>
+    feed === 'telegram' ? 'raisha-' + crypto.randomUUID().replaceAll('-', '') : '',
+  );
   const ownerLabel = {
     telegram: 'Private numeric chat ID',
     discord: 'Your Discord user ID',
@@ -151,7 +154,10 @@ function Settings({
             return;
           }
         }
-        if (feed === 'telegram') config.channel = config.owner;
+        if (feed === 'telegram') {
+          if (manual) config.channel = config.owner;
+          else config.phrase = phrase;
+        }
         if (await submit({ action: 'connect', feed, config })) close();
       }}
     >
@@ -205,10 +211,25 @@ function Settings({
         </>
       ) : (
         <>
-          <label>
-            {ownerLabel}
-            <input name="owner" required autoComplete="off" />
-          </label>
+          {feed === 'telegram' && !manual ? (
+            <div className="bot-phrase">
+              <p>
+                Send this code directly to your bot. Keep it private. Raisha checks pending updates without
+                clearing them or importing tasks.
+              </p>
+              <code>{phrase}</code>
+            </div>
+          ) : (
+            <label>
+              {ownerLabel}
+              <input name="owner" required autoComplete="off" />
+            </label>
+          )}
+          {feed === 'telegram' && (
+            <button type="button" disabled={busy} onClick={() => toggle(!manual)}>
+              {manual ? 'Use a private code' : 'Enter numeric ID instead'}
+            </button>
+          )}
           {feed !== 'telegram' && (
             <label>
               Direct message channel ID
@@ -227,7 +248,11 @@ function Settings({
       </p>
       <div className="routine-actions">
         <button className="primary" type="submit" disabled={busy}>
-          {google ? 'Continue with Google' : 'Save connection'}
+          {google
+            ? 'Continue with Google'
+            : feed === 'telegram' && !manual
+              ? 'Find my chat'
+              : 'Save connection'}
         </button>
         <button type="button" disabled={busy} onClick={close}>
           Cancel
@@ -425,7 +450,7 @@ function TelegramAlerts({ view, busy, submit }: { view: AgendaView; busy: boolea
       <p>
         {verified
           ? 'Send only the number of reminders due to your verified bot chat, even with this tab closed. Alerts run separately from imports.'
-          : 'Send a task to the bot, then import it to verify your private chat.'}
+          : 'Send a task to your bot, then choose Import now to enable reminders and recurring sync.'}
       </p>
       {latest && (
         <p>

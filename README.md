@@ -61,7 +61,7 @@ Start the server with `RAISHA_VAULT` set to an absolute, owner-only directory ou
 | Source | Setup and import scope |
 | --- | --- |
 | Gmail | Enable Gmail API for a Google desktop OAuth client. Add yourself as a test user, enter the expected address and choose the downloaded Desktop JSON. Finish sign-in in the same paired browser. Google grants access to metadata across the mailbox. Raisha requests up to 12 recent starred subjects, skipping bodies and attachments. |
-| Telegram | Use a dedicated bot without a webhook or another polling client. Enter your numeric private chat ID and bot token. Send a private text and import it once to verify your ID before scheduling sync. After verification, polling consumes the update queue, including ignored updates. |
+| Telegram | Use a dedicated bot without a webhook or another polling client. Send the setup code directly to the bot and enter its token, or supply your numeric private chat ID. Finding the code reads pending updates without acknowledging them. Send a private task and import it once before scheduling sync. Raisha skips its pairing codes and `/start`. After verification, polling consumes the update queue, including ignored updates. |
 | Discord | Enter the bot token, your user ID and its one-to-one DM channel ID. Read your text from up to 50 conversation messages per poll. |
 | Slack | Use an installed bot with `im:read` and `im:history`. Enable the App Home messages tab and enter the `xoxb-` bot token, your member ID and the DM channel ID. Start with 15 messages, then catch up one page per poll. |
 

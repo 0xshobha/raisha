@@ -278,8 +278,12 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: str
     }
     if (action === 'connect') {
       const { feed, config } = connect.parse(body);
-      const url = vault.connect(feed, config, origin);
-      if (url) return sendJson(res, 200, { url });
+      if (feed === 'telegram' && config && typeof config === 'object' && 'phrase' in config) {
+        await vault.linkTelegram(config);
+      } else {
+        const url = vault.connect(feed, config, origin);
+        if (url) return sendJson(res, 200, { url });
+      }
     } else if (action === 'verify') {
       app.startCheck(sync.parse(body).feed);
     } else if (action === 'sync') {
