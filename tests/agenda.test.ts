@@ -1471,3 +1471,66 @@ test('snoozing a weekday occurrence across restart preserves the original clock 
   await b.apply({ action: 'task', op: 'complete', id, version: 5 });
   assert.equal(c.view().tasks[0].due, clock + 7200000 + 86400000);
 });
+
+test('waking before today’s appointment skips stale daily work across competing workers', async (t) => {
+  for (const weekdays of [true, false]) {
+    let at = Date.parse('2026-12-18T07:59:00+05:30');
+    const appointment = Date.parse(weekdays ? '2026-12-21T08:00:00+05:30' : '2026-12-19T08:00:00+05:30');
+    let calls = 0;
+    const open = () =>
+      new Agenda(
+        join(home, 'missed-' + weekdays),
+        new Connections(),
+        async () => {
+          calls++;
+          return 'Ready';
+        },
+        () => at,
+      );
+    const first = open();
+    const key = process.env.GEMINI_API_KEY;
+    try {
+      process.env.GEMINI_API_KEY = 'test-only';
+      for (const job of ['brief', 'plan'])
+        await first.apply({ action: 'schedule', job, time: '08:00', weekdays });
+      await first.apply(job('plan', 'enable'));
+    } finally {
+      if (key === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = key;
+      first.close();
+    }
+    at = appointment - 60000;
+    const a = open(),
+      b = open();
+    t.after(() => {
+      a.close();
+      b.close();
+    });
+    const tick = () => Promise.all([a.tick(), b.tick()]);
+    await tick();
+    assert.equal(calls, 0);
+    for (const kind of ['brief', 'plan'] as const) {
+      assert.equal(a.view().jobs[kind].finished, undefined);
+      assert.equal(a.view().jobs[kind].next, appointment);
+    }
+    at = appointment;
+    await tick();
+    await tick();
+    assert.equal(calls, 1);
+    assert.equal(a.view().jobs.brief.finished, appointment);
+    assert.equal(a.view().jobs.plan.finished, appointment);
+  }
+});
+
+test('a missed midnight appointment still runs once after several days offline', async (t) => {
+  let at = Date.parse('2026-12-18T23:59:50+05:30');
+  const a = new Agenda(join(home, 'midnight'), new Connections(), undefined, () => at);
+  t.after(() => a.close());
+  await a.apply({ action: 'schedule', job: 'brief', time: '00:00', weekdays: false });
+  at = Date.parse('2026-12-22T00:00:00+05:30');
+  await a.tick();
+  await a.tick();
+  assert.equal(a.view().jobs.brief.finished, at);
+  assert.equal(a.view().jobs.brief.next, at + 86400000);
+  assert.equal(a.view().history.filter((e) => e.kind === 'brief').length, 1);
+});

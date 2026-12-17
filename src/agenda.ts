@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { mkdirSync, lstatSync, closeSync, openSync, constants } from 'node:fs';
 import { z } from 'zod';
 import { advance, cadence, parseList } from './pace.ts';
-import { morning, nextDaily, weekend } from './time.ts';
+import { beforeDailySlot, morning, nextDaily } from './time.ts';
 import {
   feeds,
   names,
@@ -575,7 +575,9 @@ export class Agenda {
           return;
         }
       }
-      if (!manual && j.schedule?.weekdays && weekend(now)) {
+      // A stale appointment must not spend today's model call before its scheduled time.
+      if (!manual && j.period === 1440 && j.next <= now && beforeDailySlot(now, j.schedule)) {
+        delete j.lease;
         cancelWait(j);
         j.next = nextDaily(now, j.schedule);
         return;

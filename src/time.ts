@@ -11,9 +11,17 @@ export function weekend(at: number) {
   const dow = new Date(at + ist).getUTCDay();
   return dow === 0 || dow === 6;
 }
-export function nextDaily(now: number, schedule = defaultSchedule) {
+function slotToday(now: number, schedule = defaultSchedule) {
   const [h, m] = schedule.time.split(':').map(Number);
-  let next = Math.floor((now + ist) / day) * day - ist + h * hour + m * 60000;
+  return Math.floor((now + ist) / day) * day - ist + h * hour + m * 60000;
+}
+
+export function beforeDailySlot(now: number, schedule = defaultSchedule) {
+  return (schedule.weekdays && weekend(now)) || now < slotToday(now, schedule);
+}
+
+export function nextDaily(now: number, schedule = defaultSchedule) {
+  let next = slotToday(now, schedule);
   if (next <= now) next += day;
   while (schedule.weekdays && weekend(next)) next += day;
   return next;
