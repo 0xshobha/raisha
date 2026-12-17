@@ -915,6 +915,9 @@ export class Agenda {
     // Persist the occurrence before dispatch. A lost response must never trigger another message.
     const batch = randomUUID();
     const { bound, count } = this.transaction((s) => {
+      // A different scheduler can still be importing a completion or snooze.
+      if (feeds.some((feed) => s.jobs[feed].repliesSince && importing(s.jobs[feed], now)))
+        return { bound: undefined, count: 0 };
       const bound = s.alertChat;
       if (bound && (s.jobs.telegram.retryAt ?? 0) > now) return { bound, count: 0 };
       const insert = this.db.prepare('INSERT OR IGNORE INTO alerts(task,due,batch,at) VALUES(?,?,?,?)');
@@ -964,9 +967,19 @@ export class Agenda {
           .map((kind) => this.run(kind)),
       );
     };
-    const imports = feeds.filter(due).map((k) => this.run(k));
+    const commands: Promise<void>[] = [];
+    const imports = feeds.filter(due).map((feed) => {
+      const read = this.run(feed);
+      if (snapshot.jobs[feed].repliesSince) commands.push(read);
+      return read;
+    });
+    const reminders = commands.length
+      ? Promise.all(commands).then(() =>
+          this.stopped ? undefined : this.reminders(this.clock(), this.state()),
+        )
+      : this.reminders(now, snapshot);
     await Promise.all([
-      this.reminders(now, snapshot),
+      reminders,
       due('check') ? this.run('check') : undefined,
       imports.length ? Promise.all(imports).then(() => (this.stopped ? undefined : daily())) : daily(),
     ]);

@@ -601,3 +601,84 @@ for (const feed of ['telegram', 'discord', 'slack'] as const) {
     },
   );
 }
+
+for (const [feed, action] of [
+  ['telegram', 'done'],
+  ['discord', 'snooze'],
+  ['slack', 'tomorrow'],
+] as const) {
+  test(
+    feed + ' commits pending DM actions before reminder counts across workers and restart',
+    async (t) => {
+      const dir = mkdtempSync(join(tmpdir(), 'dm-before-alert-'));
+      const vault = new Connections(join(dir, 'vault'));
+      vault.connect('telegram', tg, '');
+      if (feed !== 'telegram') vault.connect(feed, feed === 'discord' ? dc : sl, '');
+      let now = Date.parse('2026-12-18T09:00:00+05:30');
+      const open = () => new Agenda(dir, vault, undefined, () => now);
+      const a = open(),
+        b = open();
+      let closed = false;
+      t.after(() => {
+        if (!closed) {
+          a.close();
+          b.close();
+        }
+        rmSync(dir, { recursive: true, force: true });
+      });
+      const run = (job: string, op = 'run') => a.apply({ action: 'routine', job, op });
+      const pending = Promise.withResolvers<void>();
+      let seq = 0,
+        ref = '';
+      const alerts: number[] = [];
+      const replies: string[] = [];
+      vault.notify = async (_, count) => {
+        alerts.push(count);
+        return '1';
+      };
+      vault.reply = async (_feed, _bound, text) => {
+        replies.push(text);
+      };
+      vault.poll = async (kind) => {
+        if (seq === 2) await pending.promise;
+        const text = ['Connect', 'Remind me in 1 minute to review', '!' + action + ' ' + ref][seq];
+        return { bound: kind, cursor: String(seq), items: [{ id: kind + seq, text, sent: now }] };
+      };
+      await run('telegram');
+      if (feed !== 'telegram') await run(feed);
+      await a.apply({ action: 'alerts', enable: true });
+      await a.apply({ action: 'replies', feed, enable: true });
+      seq = 1;
+      now += 1000;
+      await run(feed);
+      ref = replies[0].match(/([a-f0-9]{8}) ·/)![1];
+      await a.apply({ action: 'add', title: 'Still due', due: now + 60000 });
+      await run(feed, 'enable');
+      seq = 2;
+      now += 61000;
+      const tick = a.tick();
+      try {
+        await b.tick();
+        assert.deepEqual(alerts, []);
+      } finally {
+        pending.resolve();
+        await tick;
+      }
+      assert.deepEqual(alerts, [1]);
+      assert.equal(a.view().tasks.find((t) => t.title === 'review')?.notified, false);
+      a.close();
+      b.close();
+      closed = true;
+      const restarted = open();
+      try {
+        await restarted.apply({ action: 'routine', job: feed, op: 'run' });
+        await restarted.tick();
+        assert.deepEqual(alerts, [1]);
+        assert.equal(replies.length, 2);
+        assert.equal(restarted.view().tasks.filter((t) => t.title === 'review').length, 1);
+      } finally {
+        restarted.close();
+      }
+    },
+  );
+}
