@@ -16,7 +16,7 @@ pnpm build
 pnpm start
 ```
 
-Open [the local app](http://127.0.0.1:4173), choose **New shift**, keep **Local checks** selected and start. The authored sample should show five failing cases and two passing cases. This path uses no model. The server binds to loopback. Use it on a trusted single-user machine.
+Open [the local app](http://127.0.0.1:4173), choose **New shift**, keep **Local checks** selected and start. The authored sample should show five failing cases and two passing cases. This path uses no model. The server binds to loopback and loads the built files into memory at startup. Restart it after rebuilding the UI. Use it on a trusted single-user machine.
 
 For agent runs, supply a Gemini credential through your environment or secret manager. Install [Tirion](https://www.tirioncode.com/) for repair mode. Development used Tirion 0.5.0.983. The example configuration contains no credential.
 

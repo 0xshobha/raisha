@@ -10,7 +10,7 @@ import { create } from './assignment.ts';
 import { type Shift, list, load, lock, record } from './store.ts';
 import { work, resetFailure } from './engine.ts';
 import { voice } from './voice.ts';
-import { promises as fs } from 'node:fs';
+import { loadSite } from './site.ts';
 
 const questionBody = z.object({ question: z.string().trim().min(1).max(180) }).strict();
 const PORT = Number(process.env.PORT || 4173);
@@ -191,38 +191,36 @@ function decide(id: string, action: 'keep' | 'discard', res: ServerResponse) {
   }
 }
 
-const types: Record<string, string> = {
-  html: 'text/html; charset=utf-8',
-  css: 'text/css; charset=utf-8',
-  js: 'application/javascript; charset=utf-8',
-  woff2: 'font/woff2',
-};
-async function handleStatic(res: ServerResponse, pathname: string) {
-  const asset = /^\/assets\/[\w-]+\.(css|js|woff2)$/.exec(pathname);
-  if (!asset && pathname !== '/' && pathname !== '/index.html') return sendError(res, 404, 'Not found');
-  try {
-    const data = await fs.readFile(asset ? 'dist' + pathname : 'dist/index.html');
-    res.writeHead(200, {
-      ...SECURITY_HEADERS,
-      'Content-Type': types[asset?.[1] ?? 'html'],
-      'Cache-Control': asset ? 'public, max-age=31536000, immutable' : 'private, no-store',
-    });
-    res.end(data);
-  } catch {
-    sendError(res, 404, 'Not found');
-  }
+const site = loadSite();
+function handleStatic(res: ServerResponse, pathname: string) {
+  const file = site.get(pathname);
+  if (!file) return sendError(res, 404, 'Not found');
+  res.writeHead(200, {
+    ...SECURITY_HEADERS,
+    'Content-Type': file.type,
+    'Cache-Control': file.immutable ? 'public, max-age=31536000, immutable' : 'private, no-store',
+  });
+  res.end(file.data);
 }
 
+// Only loopback origins are supported, including for the desktop OAuth callback.
+const localOrigins = [new URL('http://127.0.0.1'), new URL('http://localhost')];
+for (const url of localOrigins) url.port = String(PORT);
+
 function validateRequest(req: IncomingMessage) {
-  const host = req.headers.host;
-  if (host !== '127.0.0.1:' + PORT && host !== 'localhost:' + PORT)
-    throw new RequestError(403, 'Forbidden host');
+  const base = localOrigins.find((local) => local.host === req.headers.host);
+  if (!base) throw new RequestError(403, 'Forbidden host');
+  const target = req.url ?? '/';
+  if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\'))
+    throw new RequestError(400, 'Expected a local path');
+  const url = new URL(target, base);
+  if (url.origin !== base.origin) throw new RequestError(403, 'Forbidden origin');
   if (req.method === 'POST') {
-    if (req.headers.origin !== 'http://' + host) throw new RequestError(403, 'Forbidden origin');
+    if (req.headers.origin !== base.origin) throw new RequestError(403, 'Forbidden origin');
     if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json')
       throw new RequestError(415, 'Unsupported media type');
   }
-  return new URL(req.url || '/', 'http://' + host).pathname;
+  return url;
 }
 let personal: Agenda | undefined;
 function agenda() {
@@ -234,7 +232,7 @@ const connect = z
   .strict();
 const sync = z.object({ action: z.literal('sync'), feed: z.enum(feeds) }).strict();
 const disconnect = z.object({ action: z.literal('disconnect'), feed: z.enum(feeds) }).strict();
-async function agendaPost(req: IncomingMessage, res: ServerResponse) {
+async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: string) {
   const body = await readBody(req, 48000);
   const type = z.object({ action: z.string() }).safeParse(body);
   if (!type.success) return sendError(res, 400, 'Choose a valid action.');
@@ -278,7 +276,7 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse) {
     }
     if (action === 'connect') {
       const { feed, config } = connect.parse(body);
-      const url = vault.connect(feed, config, 'http://' + req.headers.host);
+      const url = vault.connect(feed, config, origin);
       if (url) return sendJson(res, 200, { url });
     } else if (action === 'sync') {
       app.startImport(sync.parse(body).feed);
@@ -334,12 +332,12 @@ async function goalPost(req: IncomingMessage, res: ServerResponse) {
     drafting = false;
   }
 }
-async function callback(req: IncomingMessage, res: ServerResponse) {
+async function callback(req: IncomingMessage, res: ServerResponse, url: URL) {
   const { vault } = agenda();
   let linked = false;
   if (vault.authorized(req.headers.cookie)) {
     try {
-      await vault.finish(new URL(req.url!, 'http://' + req.headers.host));
+      await vault.finish(url);
       linked = true;
     } catch {
       /* Never return a provider error or OAuth code to the client. */
@@ -354,11 +352,12 @@ async function callback(req: IncomingMessage, res: ServerResponse) {
 }
 export const server = createServer(async (req, res) => {
   try {
-    const pathname = validateRequest(req),
+    const url = validateRequest(req),
+      { pathname } = url,
       method = req.method;
     if (method === 'POST' && pathname === '/api/goal') return await goalPost(req, res);
-    if (method === 'POST' && pathname === '/api/agenda') return await agendaPost(req, res);
-    if (method === 'GET' && pathname === '/connect/google') return await callback(req, res);
+    if (method === 'POST' && pathname === '/api/agenda') return await agendaPost(req, res, url.origin);
+    if (method === 'GET' && pathname === '/connect/google') return await callback(req, res, url);
     if (method === 'GET' && pathname === '/api/health') {
       const beat = agenda().heartbeat;
       const ok = beat > 0 && Date.now() - beat < 40000;
@@ -389,7 +388,7 @@ export const server = createServer(async (req, res) => {
       return await handleAction(req, res, actionMatch[1], actionMatch[2]);
     }
 
-    if (method === 'GET') return await handleStatic(res, pathname);
+    if (method === 'GET') return handleStatic(res, pathname);
     sendError(res, 404, 'Not found');
   } catch (error) {
     if (error instanceof RequestError) return sendError(res, error.status, error.message);
@@ -405,6 +404,6 @@ server.on('close', () => {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   server.listen(PORT, '127.0.0.1', () => {
-    console.log(`Server listening on http://127.0.0.1:${PORT}`);
+    console.log(`Server listening on ${localOrigins[0].origin}`);
   });
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
@@ -10,6 +10,38 @@ import { save, type Shift } from '../src/store.ts';
 import { create } from '../src/assignment.ts';
 import { work } from '../src/engine.ts';
 import { overview } from '../src/workspace.ts';
+
+test('only regular build outputs enter the site snapshot', async (t) => {
+  const { loadSite } = await import('../src/site.ts');
+  const root = mkdtempSync(join(tmpdir(), 'raisha-site-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(loadSite(root).size, 0);
+  const index = join(root, 'index.html'),
+    assets = join(root, 'assets');
+  writeFileSync(index, 'release');
+  mkdirSync(assets);
+  for (const name of ['bundle-a.js', 'font-1.woff2', 'index.css', 'test.js.map', 'metadata.json'])
+    writeFileSync(join(assets, name), name);
+  symlinkSync(index, join(assets, 'link.js'));
+  const files = loadSite(root);
+  assert.deepEqual([...files.keys()].sort(), [
+    '/',
+    '/assets/bundle-a.js',
+    '/assets/font-1.woff2',
+    '/assets/index.css',
+    '/index.html',
+  ]);
+  assert.equal(files.get('/')?.data.toString(), 'release');
+  assert.equal(files.get('/index.html')?.immutable, false);
+  assert.equal(files.get('/assets/bundle-a.js')?.immutable, true);
+  assert.equal(files.get('/assets/font-1.woff2')?.type, 'font/woff2');
+  assert.match(files.get('/assets/index.css')!.type, /^text\/css/);
+  const linked = join(root, 'linked');
+  symlinkSync(root, linked);
+  assert.equal(loadSite(linked).size, 0);
+  writeFileSync(index, 'next version');
+  assert.equal(files.get('/')?.data.toString(), 'release');
+});
 
 test('web controls enforce local origin, payload size and split multilingual notes', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'raisha-http-'));
@@ -77,6 +109,13 @@ test('web controls enforce local origin, payload size and split multilingual not
   const path = '/api/shifts',
     data = Buffer.from('{}');
   assert.equal(await post(path, data, 'https://example.org'), 403);
+  assert.equal(
+    await post('/api/agenda', Buffer.from('{"action":"read"}'), 'http://localhost:4173', 'localhost:4173'),
+    200,
+  );
+  assert.equal(await post(path, data, 'http://localhost:4173'), 403);
+  assert.equal(await post(path, data, 'http://127.0.0.1:4174'), 403);
+  assert.equal((await send('GET', '//localhost:4173/api/health')).code, 400);
   assert.equal(await post(path, data, 'http://example.org', 'example.org'), 403);
   assert.equal(await post(path, data, undefined, undefined, 'text/plain'), 415);
   assert.equal(await post(path, Buffer.alloc(4100)), 413);
