@@ -430,7 +430,7 @@ aside .history {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 20px;
-  margin: -4px 0 16px;
+  margin: 9px 0 16px;
 }
 .day-tools button {
   padding: 4px 0;
@@ -440,6 +440,10 @@ aside .history {
   margin: 0 0 20px;
 }
 .day-audio .player {
+  background: #162951;
+  padding: 10px 12px;
+  width: 100%;
+  border-radius: 12px;
   margin-top: 8px;
 }
 .focus-list {
