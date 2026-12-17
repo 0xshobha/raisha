@@ -29,6 +29,7 @@ export function reviewCopy(s: Shift): Shift {
   // Only the authored sample diff, numeric observations and decision facts leave the workspace.
   const gate = s.gate && { state: s.gate.state, reason: s.gate.reason };
   const g = s.candidateGate;
+  const firstHash = s.correction?.state === 'checked' ? s.correction.firstHash : undefined;
   return {
     id: s.id,
     state: s.state,
@@ -44,6 +45,13 @@ export function reviewCopy(s: Shift): Shift {
     after: candidate,
     patch: s.patch,
     hash: s.hash,
+    correction: s.correction && {
+      state: s.correction.state,
+      firstHash: s.correction.firstHash,
+      misses: s.correction.misses,
+      red: s.correction.red,
+      green: s.correction.green,
+    },
     gate,
     candidateGate: g && { state: g.state, reason: g.reason, revision: g.revision, branch: '' },
     decision: s.decision,
@@ -53,7 +61,9 @@ export function reviewCopy(s: Shift): Shift {
       step,
       detail:
         step === 'patch'
-          ? s.hash!
+          ? detail === firstHash
+            ? firstHash
+            : s.hash!
           : step === 'decision'
             ? s.decision!
             : step.startsWith('workflow_') && detail.startsWith('workflow.step.')

@@ -83,7 +83,7 @@ export function report(s: Shift): string {
 - **Source** · ${s.source}
 - **Revision** · ${s.revision}
 - **Timestamp** · ${s.createdAt}
-- **Patch SHA** · ${s.hash || 'N/A'}
+- **Patch SHA** · ${s.hash || 'N/A'}${s.correction ? '\n- **Correction** · ' + s.correction.state + ' · first patch ' + s.correction.firstHash + ' · first mismatches ' + s.correction.misses : ''}
 - **Base gate** · ${s.gate?.state || 'N/A'} (${s.gate?.reason || 'none'})
 - **Candidate gate** · ${s.candidateGate?.state || 'N/A'} (revision ${s.candidateGate?.revision || 'N/A'})
 

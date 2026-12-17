@@ -34,6 +34,14 @@ export type Shift = {
   attempt?: string;
   sample?: boolean;
   intent?: boolean;
+  correctOnce?: boolean;
+  correction?: {
+    state: 'requested' | 'checked';
+    firstHash: string;
+    misses: number;
+    red: boolean;
+    green: boolean;
+  };
   owner?: 'keep' | 'discard';
   parent?: string;
 };

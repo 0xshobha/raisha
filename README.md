@@ -102,6 +102,7 @@ flowchart LR
   D -- Yes --> E[Tirion in a separate copy]
   E --> F[Diff and isolated regression checks]
   D -- No --> G[Omega reviewer]
+  F -- One optional correction on failed local checks --> E
   F --> G
   G --> H[Measured briefing and owner decision]
 ```
@@ -109,6 +110,17 @@ flowchart LR
 **Switch to read only** withdraws repair permission before Tirion starts. Each repair may touch the configured module and add one regression test. Raisha checks the file list and diff, runs the test against the original, runs all tests on the proposal and compares measured outputs with the contract. Test processes run inside a read-only Bubblewrap mount without inherited credentials or network access. This is for trusted modules, not arbitrary hostile code.
 
 A failed, missing or stale SonarQube result keeps the proposal on hold. **Keep for review** and **Set aside** record a local owner decision. Nothing automatically edits the checkout, publishes a branch or merges a change. The spoken briefing uses measurements and gate records. Model notes are separate and fallible.
+
+### Allow one corrective attempt
+
+By default a repair requests one proposal. To authorize a second Tirion call if the first proposal fails local checks, put `--correct-once` immediately after `repair` in either CLI command.
+
+```sh
+pnpm shift run repair --correct-once 'Correct the documented travel time. Leave the legacy client alone.'
+pnpm shift issue 42 repair --correct-once 'Correct the documented travel time.'
+```
+
+This can incur additional model charges. Each Tirion call has a 180-second timeout and a limit of ten model requests. The correction receives regression outcomes and up to five measured mismatches. It works in a new copy. A regression that already failed on the original must remain unchanged. Both proposals stay local. The activity log records their fingerprints. A second failure stays on hold. Missing provider confirmation, a scope violation or a crash during the correction requires inspection. Resuming cannot automatically repeat that call. Cloud failures do not authorize another repair.
 
 ## Start from a GitHub issue
 

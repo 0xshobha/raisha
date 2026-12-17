@@ -12,11 +12,14 @@ import { watch } from './watch.ts';
 const [command, arg, ...words] = process.argv.slice(2);
 async function startShift() {
   if (command === 'resume') return load(arg);
-  if (command === 'run') return create({ mode: arg, question: words.join(' ') });
+  const [mode, ...brief] = command === 'issue' ? words : [arg, ...words];
+  const correctOnce = brief[0] === '--correct-once';
+  const question = brief.slice(correctOnce ? 1 : 0).join(' ');
+  if (command === 'run') return create({ mode, question }, correctOnce);
   if (command !== 'issue') throw new Error('Unknown command');
   const desk = await issueDesk(await originRepo());
-  const request = await desk.assignment(arg, words[0], words.slice(1).join(' '));
-  return create(request);
+  const request = await desk.assignment(arg, mode, question);
+  return create(request, correctOnce);
 }
 async function main() {
   if (command === 'export' && arg && words.length === 1 && words[0].endsWith('.html')) {

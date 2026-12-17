@@ -12,6 +12,10 @@ export function intact(s: Shift) {
   const original = join(dir, 'original');
   try {
     if (digestOf(filesAt(original)) !== s.digest) return false;
+    if (s.correction?.state === 'checked') {
+      const first = patchDiff(join(dir, 'first-proposal'), original, s.source, 'regression.test.mjs');
+      if (createHash('sha256').update(first).digest('hex') !== s.correction.firstHash) return false;
+    }
     if (!s.patch) return !s.hash;
     return (
       s.hash === createHash('sha256').update(s.patch).digest('hex') &&

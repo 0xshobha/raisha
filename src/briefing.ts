@@ -9,6 +9,9 @@ export function briefing(s: Shift): string {
   const example = missed.find((r) => s.sample !== false && r.input === 1800) ?? missed[0];
   const actual = example && s.after?.find((r) => r.input === example.input)?.actual;
   const parts = [s.decision];
+  if (s.correction?.state === 'checked') {
+    parts.push('The first proposal failed local checks. Tirion made one correction.');
+  }
   if (example) {
     const unit = s.sample !== false ? ' seconds' : '';
     parts.push(
@@ -21,7 +24,13 @@ export function briefing(s: Shift): string {
     parts.push('The new test failed on the original and passed on the proposal.');
   if (s.sample !== false && s.source === 'estimate.mjs')
     parts.push('The legacy client was left alone because its unit is undocumented.');
-  if (s.patch)
+  if (s.correction?.state === 'requested') parts.push('No further repair will run automatically.');
+  else if (
+    s.patch &&
+    (!s.regression?.red || !s.regression.green || !s.after?.length || passed !== readings.length)
+  )
+    parts.push('Local checks are incomplete or failing. Keep the patch on hold.');
+  else if (s.patch)
     parts.push(
       s.candidateGate?.state === 'passed'
         ? 'The owner can review this commit.'

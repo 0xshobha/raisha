@@ -79,8 +79,9 @@ export function target() {
   };
 }
 
-export function create(input: unknown): Shift {
+export function create(input: unknown, correctOnce = false): Shift {
   const request = assignment.parse(input);
+  if (correctOnce && request.mode !== 'repair') throw Error('Corrections require repair permission');
   const { files, config, revision, contractPath, digest, sample } = target();
   if (request.parent && load(request.parent).digest !== digest)
     throw new Error('The target changed. Start a fresh assignment.');
@@ -92,6 +93,7 @@ export function create(input: unknown): Shift {
   const now = new Date().toISOString();
   const s: Shift = {
     ...request,
+    ...(correctOnce ? { correctOnce: true } : {}),
     id,
     sample,
     createdAt: now,
@@ -108,5 +110,7 @@ export function create(input: unknown): Shift {
     'scope',
     `Snapshot saved. ${s.mode === 'repair' ? 'Isolated proposal allowed for ' + s.source : 'Read only'}.`,
   );
+  if (correctOnce)
+    record(s, 'scope', 'One extra Tirion call allowed only after a confirmed local check fails.');
   return s;
 }

@@ -4,7 +4,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Shift, folder, load, record, lock, atomic } from './store.ts';
-import { measure, regression } from './probe.ts';
+import { checkProposal, unconfirmed } from './correction.ts';
+import { measure } from './probe.ts';
 import { checkGate } from './gate.ts';
 import { propose, patchDiff } from './repair.ts';
 import { runCrew } from './workflow.ts';
@@ -27,7 +28,7 @@ export function resetFailure(id: string) {
   const unlock = lock(id);
   try {
     const s = load(id);
-    if (s.state !== 'failed' || (s.intent && !s.patch)) throw new Error('Cannot resume');
+    if (s.state !== 'failed' || unconfirmed(s)) throw new Error('Cannot resume');
     s.state = 'running';
     delete s.failure;
     delete s.decision;
@@ -45,7 +46,7 @@ async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
     s.state = 'running';
     s.attempt = randomUUID();
     record(s, resumed ? 'resume' : 'start', s.attempt);
-    if (s.intent && !s.patch) throw new Error('Unconfirmed repair');
+    if (unconfirmed(s)) throw new Error('Unconfirmed repair');
 
     const dir = folder(id);
     const originalDir = path.join(dir, 'original');
@@ -121,16 +122,13 @@ async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
             record(s, 'patch', s.hash);
           }
           stage = 'checking the candidate';
-          if (patchDiff(candidateDir, originalDir, s.source, 'regression.test.mjs') !== s.patch)
-            throw new Error('Patch drift');
-          s.regression ??= regression(originalDir, candidateDir);
-          s.after ??= measure(candidateDir);
-          record(s, 'after', 'Ran regression on both snapshots and measured the candidate');
+          await checkProposal(s, signal);
         }
         stage = 'writing the Omega review';
         return JSON.stringify({
           facts: {
             baseline: s.baseline,
+            correction: s.correction && { firstMisses: s.correction.misses, attempts: 2 },
             after: s.after,
             regression: s.regression && { red: s.regression.red, green: s.regression.green },
             baseGate: s.gate,
@@ -158,6 +156,9 @@ async function perform(s: Shift, signal?: AbortSignal): Promise<Shift> {
     if (signal?.aborted) {
       s.state = 'cancelled';
       s.decision = 'Stopped by the owner. The original is unchanged.';
+    } else if (s.correction?.state === 'requested') {
+      s.state = 'held';
+      s.decision = 'Correction unconfirmed. Inspect the isolated copies. No automatic retry.';
     } else if (s.intent && !s.patch) {
       s.state = 'held';
       s.decision =
