@@ -1,16 +1,21 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import { join, delimiter, resolve } from 'node:path';
-export function executable(name: string) {
-  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
-    if (!dir) continue;
+export const gitEnv = { PATH: '/usr/bin', GIT_NO_REPLACE_OBJECTS: '1', GIT_OPTIONAL_LOCKS: '0' };
+
+type Tool = 'bwrap' | 'ffmpeg' | 'tirion';
+export function executable(name: Tool) {
+  const directories = name === 'tirion' ? (process.env.PATH ?? '').split(delimiter) : ['/usr/bin'];
+  for (const dir of directories) {
+    if (!dir.startsWith('/')) continue;
+    const file = join(dir, name);
     try {
-      accessSync(join(dir, name), constants.X_OK);
-      if (statSync(join(dir, name)).isFile()) return resolve(dir, name);
+      accessSync(file, constants.X_OK);
+      if (statSync(file).isFile()) return resolve(file);
     } catch {
-      /* Try the next PATH component. */
+      // Optional tools stay unavailable until installed.
     }
   }
 }
-export function available(name: string) {
+export function available(name: Tool) {
   return Boolean(executable(name));
 }

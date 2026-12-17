@@ -1,3 +1,4 @@
+import { gitEnv } from './executable.ts';
 import { randomBytes, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, realpathSync } from 'node:fs';
@@ -29,7 +30,8 @@ export const assignment = z
   .strict();
 
 function git(cwd: string, ...args: string[]) {
-  return execFileSync('git', args, {
+  return execFileSync('/usr/bin/git', args, {
+    env: gitEnv,
     cwd,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],

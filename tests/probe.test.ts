@@ -31,7 +31,13 @@ test('a genuine regression fails on the original and passes on the candidate', (
   assert.ok(measure(dir).every((r) => r.actual === r.expected));
   const { red, green } = regression('sample', dir);
   assert.ok(red && green);
-  assert.match(patchDiff(dir, 'sample', 'estimate.mjs', 'regression.test.mjs'), /\+\+\+ b\/regression/);
+  const previous = process.env.PATH!;
+  process.env.PATH = dir;
+  try {
+    assert.match(patchDiff(dir, 'sample', 'estimate.mjs', 'regression.test.mjs'), /\+\+\+ b\/regression/);
+  } finally {
+    process.env.PATH = previous;
+  }
 });
 test('a skipped test cannot prove a repair', (t) => {
   const dir = candidate(t);

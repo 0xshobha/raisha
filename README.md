@@ -6,7 +6,7 @@ Try the included delivery sample. A client displays 1,800 minutes for a 30-minut
 
 ## Run locally
 
-Use Linux, Node 24, pnpm 10, Git, GNU diff, Bubblewrap at `/usr/bin/bwrap` with user namespaces enabled and FFmpeg with the `flite` filter and `libopus`. Run from the checkout root.
+Use Linux, Node 24 and pnpm 10. Raisha runs `git`, `diff`, `bwrap` and `ffmpeg` from `/usr/bin`. Use GNU diff, enable user namespaces for Bubblewrap and install FFmpeg with the `flite` filter and `libopus`. Run from the checkout root.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
@@ -98,7 +98,7 @@ Leave the host awake. A separate crew checks 29 disjoint batches of 300 integer 
 
 Set `RAISHA_TARGET` to a flat directory with a `contract.md`, `cases.json`, a self-contained ES module and a Node test. Follow [the example](sample/cases.json). Each case takes one finite number and expects one finite number. Use regular files up to 64 KiB each and reserve `regression.test.mjs` for Raisha. This version supports one module per assignment. The extended range audit and candidate commit check are specific to the included delivery contract.
 
-Use `SONAR_PROJECT_KEY` for the corresponding SonarQube Cloud project and, if needed, `SONAR_TOKEN` outside the checkout. The base check compares the latest main analysis with the recorded source revision. A green base does not approve a patch. For a separately reviewed sample commit already present locally and analyzed on a branch, run the gate command.
+Set `SONAR_PROJECT_KEY` to the key of the project you are reviewing. For [this repository](https://sonarcloud.io/project/overview?id=0xshobha_raisha), use `0xshobha_raisha`. If authentication is required, supply `SONAR_TOKEN` outside the checkout. The base check compares the latest main analysis with the recorded source revision. A green base does not approve a patch. For a separately reviewed sample commit already present locally and analyzed on a branch, run the gate command.
 
 ```sh
 pnpm shift gate <id> <40-character-commit-sha> <branch>

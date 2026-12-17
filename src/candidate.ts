@@ -1,3 +1,4 @@
+import { gitEnv } from './executable.ts';
 import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
@@ -84,9 +85,9 @@ export function matchesCandidate(s: Shift, sha: string, git: (...args: string[])
 }
 
 function readGit(...args: string[]): Buffer {
-  return execFileSync('git', args, {
+  return execFileSync('/usr/bin/git', args, {
     timeout: 5000,
-    env: { PATH: process.env.PATH, GIT_NO_REPLACE_OBJECTS: '1' },
+    env: gitEnv,
   });
 }
 export async function verifyCandidate(

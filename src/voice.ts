@@ -3,9 +3,9 @@ import { answer } from './evidence.ts';
 import { briefing } from './briefing.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Shift } from './store.ts';
+import { folder, type Shift } from './store.ts';
 
 const cache = new Map<string, Buffer>();
 const pending = new Map<string, Promise<Buffer>>();
@@ -18,7 +18,7 @@ export function voice(s: Shift, question?: string) {
   if (cached) return Promise.resolve(cached);
   const current = pending.get(key);
   if (current) return current;
-  const task = synthesize(text)
+  const task = synthesize(folder(s.id), text)
     .then((buffer) => {
       if (cache.size >= 8) cache.delete(cache.keys().next().value!);
       cache.set(key, buffer);
@@ -29,12 +29,15 @@ export function voice(s: Shift, question?: string) {
   return task;
 }
 
-async function synthesize(text: string): Promise<Buffer> {
-  const cwd = await mkdtemp('/tmp/raisha-voice-');
+async function synthesize(dir: string, text: string): Promise<Buffer> {
+  const root = await lstat(dir);
+  if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077) !== 0)
+    throw new Error('Voice requires a private shift directory');
+  const cwd = await mkdtemp(join(dir, '.voice-'));
   try {
-    await writeFile(join(cwd, 'brief.txt'), text, { mode: 0o600 });
+    await writeFile(join(cwd, 'brief.txt'), text, { flag: 'wx', mode: 0o600 });
     const { stdout } = await promisify(execFile)(
-      'ffmpeg',
+      '/usr/bin/ffmpeg',
       [
         '-nostdin',
         '-v',
@@ -53,7 +56,7 @@ async function synthesize(text: string): Promise<Buffer> {
         'ogg',
         'pipe:1',
       ],
-      { cwd, env: { PATH: process.env.PATH }, encoding: 'buffer', timeout: 15000, maxBuffer: 1500000 },
+      { cwd, env: { PATH: '/usr/bin' }, encoding: 'buffer', timeout: 15000, maxBuffer: 1500000 },
     );
     if (stdout.subarray(0, 4).toString() !== 'OggS') throw new Error('Speech synthesis failed');
     return stdout;

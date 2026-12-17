@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtempSync, writeFileSync, rmSync, appendFileSync } from 'node:fs';
-import { create } from '../src/assignment.ts';
+import { chmodSync, readdirSync, mkdtempSync, writeFileSync, rmSync, appendFileSync } from 'node:fs';
+import { create, target } from '../src/assignment.ts';
 import { load, save, folder } from '../src/store.ts';
 import { work } from '../src/engine.ts';
 import { overview, editMeta } from '../src/workspace.ts';
@@ -72,6 +72,44 @@ test('questions use measured inputs and acknowledge missing data', async () => {
   assert.match(answer(s, 'Did it restart?').message, /resumed 1 time/);
   s.review = 'Model claim must not be spoken';
   assert.notDeepEqual(await voice(s), await voice(s, 'Did it restart?'));
+});
+test('briefings require a private shift directory and leave no transcript on disk', async () => {
+  const s = await work(create(local).id);
+  s.review = 'Completed';
+  const dir = folder(s.id);
+  const files = readdirSync(dir);
+  chmodSync(dir, 0o770);
+  try {
+    await assert.rejects(voice(s), /private|unsafe/i);
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  const previous = process.env.PATH!;
+  process.env.PATH = home;
+  try {
+    const [one, two] = await Promise.all([voice(s), voice(s)]);
+    assert.equal(one, two);
+    assert.equal(one.subarray(0, 4).toString(), 'OggS');
+    assert.deepEqual(readdirSync(dir), files);
+    const state = overview([s], []);
+    assert.ok(state.sandbox && state.voice);
+  } finally {
+    process.env.PATH = previous;
+  }
+});
+test('the recorded revision does not depend on the caller’s Git environment', () => {
+  const before = target().revision;
+  const previous = process.env.PATH!;
+  const gitDir = process.env.GIT_DIR;
+  try {
+    process.env.PATH = home;
+    process.env.GIT_DIR = join(home, 'missing');
+    assert.equal(target().revision, before);
+  } finally {
+    process.env.PATH = previous;
+    if (gitDir === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = gitDir;
+  }
 });
 test('partial log, stalled log, gaps, and terminal pass are distinguished', () => {
   const session = 'a'.repeat(16),

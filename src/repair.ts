@@ -165,9 +165,9 @@ export function patchDiff(dir: string, original: string, allowedFile: string, te
   function diff(name: string, added = false) {
     const source = added ? '/dev/null' : join(original, name);
     const res = spawnSync(
-      'diff',
+      '/usr/bin/diff',
       ['-u', '-L', added ? '/dev/null' : 'a/' + name, '-L', 'b/' + name, source, join(dir, name)],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', env: { PATH: '/usr/bin', LC_ALL: 'C' } },
     );
     if (res.status !== 1 || !res.stdout.startsWith('--- '))
       throw new Error('The required patch is missing.');
