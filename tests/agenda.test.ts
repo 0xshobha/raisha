@@ -84,13 +84,15 @@ test('durable source deduplication, failure backoff and late cancellation', asyn
   };
   const build = () => new Agenda(join(home, 'c'), v, undefined, now);
   const a = build();
+  await assert.rejects(a.apply(job('telegram', 'enable')), /private message/);
+  await a.apply(job('telegram'));
   await a.apply(job('telegram', 'enable'));
   await a.tick();
   a.close();
   const b = build();
   await b.apply(job('telegram'));
   assert.equal(b.view().tasks.length, 1);
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
   assert.ok(b.needsPair());
   assert.doesNotMatch(JSON.stringify(b.view()), /testing-only/);
   v.poll = async () => {
@@ -99,7 +101,7 @@ test('durable source deduplication, failure backoff and late cancellation', asyn
   };
   await b.apply(job('telegram'));
   await b.tick();
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
   assert.equal(b.view().jobs.telegram.failures, 1);
   assert.doesNotMatch(JSON.stringify(b.view()), /secret/);
   const deferred = Promise.withResolvers<typeof batch>();
@@ -534,4 +536,139 @@ test('a lost plan is held for that occurrence only, including an overnight outag
     assert.equal(a.view().jobs.plan.next, Date.parse('2026-12-23T08:00:00+05:30'));
     assert.ok(a.view().history.some((e) => e.kind === 'plan' && e.detail.includes('interrupted')));
   }
+});
+
+test('Slack survives a long outage, honors a rate limit across restarts and pauses on revoked access', async (t) => {
+  let at = Date.parse('2026-12-17T09:00:00+05:30');
+  let attempts = 0;
+  const dir = join(home, 'slack-faults');
+  const client = new Connections(join(dir, 'keys'), async (input) => {
+    if (String(input).includes('history')) return Response.json({ ok: true, messages: [] });
+    attempts++;
+    if (attempts === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '720' } });
+    if (attempts === 2) throw Error('private provider detail');
+    if (attempts < 6) return new Response(null, { status: 503 });
+    if (attempts === 6)
+      return Response.json({ ok: true, channel: { id: 'D77', user: 'U42', is_im: true } });
+    return Response.json({ ok: false, error: 'invalid_auth' });
+  });
+  client.connect('slack', { channel: 'D77', owner: 'U42', token: 'test-only' }, '');
+  const create = () => new Agenda(dir, client, undefined, () => at);
+  const first = create();
+  await first.apply(job('slack', 'enable'));
+  await first.tick();
+  assert.equal(first.view().jobs.slack.retryAt, at + 720000);
+  first.close();
+  const a = create();
+  t.after(() => a.close());
+  await a.apply(job('slack', 'pause'));
+  await a.apply(job('slack', 'enable'));
+  at += 719999;
+  await a.tick();
+  await assert.rejects(a.apply(job('slack')), /temporarily unavailable/);
+  assert.equal(attempts, 1);
+  for (let i = 2; i <= 6; i++) {
+    const before = a.view().jobs.slack;
+    assert.equal(before.enabled, true);
+    assert.ok(before.next > at);
+    at = before.next;
+    await a.tick();
+    assert.equal(attempts, i);
+    assert.doesNotMatch(JSON.stringify(a.view()), /private provider/);
+  }
+  const success = a.view().jobs.slack;
+  assert.equal(success.failures, 0);
+  assert.equal(success.error, undefined);
+  assert.equal(success.retryAt, undefined);
+  assert.equal(success.result, '0 new tasks');
+  at = success.next;
+  await a.tick();
+  assert.equal(a.view().jobs.slack.enabled, false);
+  assert.match(a.view().jobs.slack.error!, /permissions/);
+});
+
+test('a wrong Telegram owner cannot acknowledge updates before the first private message', async (t) => {
+  const path = join(home, 'new-telegram');
+  const offsets: string[] = [];
+  const client = new Connections(join(path, 'keys'), async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('getMe'))
+      return Response.json({ ok: true, result: { is_bot: true, id: 234 } });
+    offsets.push(url.searchParams.get('offset')!);
+    return Response.json({
+      ok: true,
+      result: [
+        {
+          update_id: 23,
+          message: {
+            message_id: 8,
+            chat: { type: 'private', id: 72 },
+            from: { id: 72 },
+            text: 'One reminder',
+          },
+        },
+      ],
+    });
+  });
+  const a = new Agenda(path, client, undefined, now);
+  t.after(() => a.close());
+  const connect = (owner: string) =>
+    client.connect('telegram', { channel: owner, owner, token: '234:test-only' }, '');
+  connect('73');
+  await a.apply(job('telegram'));
+  await a.apply(job('telegram'));
+  assert.equal(a.view().tasks.length, 0);
+  assert.equal(a.view().alerts.verified, false);
+  assert.match(a.view().jobs.telegram.error!, /Waiting/);
+  await assert.rejects(a.apply(job('telegram', 'enable')));
+  a.disconnect('telegram');
+  connect('72');
+  await a.apply(job('telegram'));
+  await a.apply(job('telegram', 'enable'));
+  await a.tick();
+  assert.deepEqual(offsets, ['0', '0', '0', '24']);
+  assert.deepEqual(
+    a.view().tasks.map((t) => t.title),
+    ['One reminder'],
+  );
+  assert.equal(a.view().alerts.verified, true);
+});
+
+test('a background inbox request leaves the browser free to lock and can be stopped after unlocking', async (t) => {
+  const unblocked = Promise.withResolvers<void>();
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    requests++;
+    await new Promise((_resolve, reject) => {
+      init.signal?.addEventListener(
+        'abort',
+        () => {
+          unblocked.resolve();
+          reject(Error('cancelled'));
+        },
+        { once: true },
+      );
+    });
+  });
+  const { post, dir } = await webAgenda(t, 'background');
+  const key = readFileSync(join(dir, 'pair'), 'utf8');
+  const pair = async () => (await post({ action: 'pair', key })).cookie;
+  const cookie = await pair();
+  const feed = 'discord';
+  await post(
+    { action: 'connect', feed, config: { token: 'test-only', owner: '78', channel: '79' } },
+    cookie,
+  );
+  const result = await post({ action: 'sync', feed }, cookie);
+  assert.ok(JSON.parse(result.body).jobs.discord.lease);
+  assert.equal((await post({ action: 'lock' }, cookie)).code, 200);
+  assert.equal((await post({ action: 'read' }, cookie)).code, 401);
+  const next = await pair();
+  assert.equal((await post(job(feed, 'pause'), next)).code, 200);
+  await unblocked.promise;
+  assert.equal(requests, 1);
+  const data = JSON.parse((await post({ action: 'read' }, next)).body);
+  assert.equal(data.jobs.discord.lease, undefined);
+  assert.equal(data.jobs.discord.failures, 0);
+  assert.equal(data.tasks.length, 0);
 });

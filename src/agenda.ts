@@ -14,6 +14,7 @@ import {
   type Task,
   type AgendaView,
 } from './agenda-types.ts';
+import { InboxFault } from './inbox-fault.ts';
 import { Connections } from './connections.ts';
 import { plan, type Load } from './priority.ts';
 import { list } from './store.ts';
@@ -282,6 +283,8 @@ export class Agenda {
   }
   disconnect(feed: Feed) {
     this.transaction((s) => {
+      const lease = s.jobs[feed].lease;
+      if (lease) this.active.get(lease.id)?.abort();
       this.vault.disconnect(feed);
       if (feed === 'telegram') {
         delete s.alertChat;
@@ -332,17 +335,23 @@ export class Agenda {
       }
       if (j.enabled) return;
       if (kind === 'plan' && !process.env.GEMINI_API_KEY) throw Error('Missing model');
+      if (kind === 'telegram' && !s.verifiedChat) throw new InboxFault('waiting');
       if (kind === 'check') s.digest = target().digest;
       if (feeds.some((f) => f === kind) && !this.vault.status()[kind as Feed]) throw Error('Connect first');
       j.enabled = true;
       j.failures = 0;
-      j.next = j.period === 1440 ? nextDaily(this.clock(), j.schedule) : this.clock();
+      j.next =
+        j.period === 1440 ? nextDaily(this.clock(), j.schedule) : Math.max(j.retryAt ?? 0, this.clock());
     });
   }
   private claim(kind: Job, manual: boolean) {
     return this.transaction((s) => {
       const j = s.jobs[kind],
         now = this.clock();
+      if (j.retryAt && j.retryAt > now) {
+        if (manual) throw new InboxFault('temporary', j.retryAt - now);
+        return;
+      }
       if (!manual && (!j.enabled || now < j.next)) return;
       if (j.lease && j.lease.until > now) {
         if (manual) throw Error('Already working');
@@ -390,7 +399,7 @@ export class Agenda {
       ].join(' · ');
       return { detail };
     }
-    return { detail: '', batch: await this.vault.poll(kind, s.previous[kind]) };
+    return { detail: '', batch: await this.vault.poll(kind, s.previous[kind], signal) };
   }
   private settle(kind: Job, id: string, result?: Result, error?: unknown) {
     if (this.stopped) return;
@@ -401,6 +410,19 @@ export class Agenda {
       const cancelled = j.lease.cancelled;
       delete j.lease;
       if (cancelled) return;
+      delete j.retryAt;
+      if (error instanceof InboxFault) {
+        const temporary = error.kind === 'temporary';
+        if (!temporary) j.enabled = false;
+        if (error.kind !== 'waiting') j.failures++;
+        const delay = minute * Math.min(60, j.period * 2 ** Math.min(5, Math.max(0, j.failures - 1)));
+        if (error.retryMs > 0) j.retryAt = at + error.retryMs;
+        j.next = at + Math.max(delay, error.retryMs);
+        const detail = error.message;
+        if (j.error !== detail) log(s, { kind, at, detail });
+        j.error = detail;
+        return;
+      }
       if (error instanceof AgendaFull) {
         j.enabled = false;
         j.error = error.message;
@@ -454,9 +476,17 @@ export class Agenda {
       log(s, { kind, at, detail });
     });
   }
+  startImport(kind: Feed) {
+    if (!this.vault.status()[kind]) throw Error('Connect first');
+    const claimed = this.claim(kind, true);
+    if (claimed)
+      void this.runClaimed(kind, claimed).catch(() => console.warn('Could not save the inbox result.'));
+  }
   private async run(kind: Job, manual = false) {
     const claimed = this.claim(kind, manual);
-    if (!claimed) return;
+    if (claimed) await this.runClaimed(kind, claimed);
+  }
+  private async runClaimed(kind: Job, claimed: { s: State; id: string }) {
     const controller = new AbortController();
     this.active.set(claimed.id, controller);
     try {

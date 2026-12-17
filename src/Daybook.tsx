@@ -514,6 +514,14 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
       version.current++;
     };
   }, []);
+  useEffect(() => {
+    if (!view || busy || !Object.values(view.jobs).some((j) => j.lease && j.lease.until > Date.now()))
+      return;
+    const poll = setTimeout(() => {
+      if (!document.hidden) void submit({ action: 'read' }, true);
+    }, 1250);
+    return () => clearTimeout(poll);
+  }, [view, busy]);
   const sources = page.startsWith('connections');
   const online = view && Date.now() - view.beat < 40000 && !error.startsWith('Cannot reach');
   return (

@@ -91,7 +91,9 @@ export function Routines({ view, submit, busy }: { view: AgendaView; submit: Sub
 
         const schedule = job.schedule ?? defaultSchedule;
         const nextRun = job.enabled ? formatTime(job.next) : null;
-        const isPending = job.lease && job.lease.until > Date.now();
+        const isPending = !!job.lease && job.lease.until > Date.now();
+        const waiting = !!job.retryAt && job.retryAt > Date.now();
+        const verify = kind === 'telegram' && !view.alerts.verified;
 
         return (
           <article key={kind} className="day-routine">
@@ -103,7 +105,8 @@ export function Routines({ view, submit, busy }: { view: AgendaView; submit: Sub
               <span>{job.enabled ? 'On' : 'Off'}</span>
               {job.finished && <span>Last success {formatTime(job.finished)}</span>}
               {nextRun && <span>Next {nextRun} IST</span>}
-              {isPending && <span>Running…</span>}
+              {isPending && <span>{job.lease?.cancelled ? 'Stopping…' : 'Running…'}</span>}
+              {waiting && <span>Retry after {formatTime(job.retryAt)} IST</span>}
             </div>
             {(isPlan || isBrief) && (
               <RoutineTime
@@ -114,6 +117,7 @@ export function Routines({ view, submit, busy }: { view: AgendaView; submit: Sub
                 submit={submit}
               />
             )}
+            {verify && <p>Import your own private Telegram message before enabling a schedule.</p>}
             {job.result && <p>{job.result}</p>}
             {job.error && (
               <p role="status" className="routine-error">
@@ -125,19 +129,27 @@ export function Routines({ view, submit, busy }: { view: AgendaView; submit: Sub
               <button
                 type="button"
                 className="outlined"
-                disabled={busy || isPending || (isPlan && !view.model)}
-                onClick={() => submit({ action: 'routine', job: kind, op: 'run' })}
+                disabled={busy || waiting || isPending || (isPlan && !view.model)}
+                onClick={() =>
+                  submit(
+                    isFeed ? { action: 'sync', feed: kind } : { action: 'routine', job: kind, op: 'run' },
+                  )
+                }
               >
                 Run now
               </button>
               <button
                 type="button"
-                disabled={busy || (!job.enabled && isPlan && !view.model)}
+                disabled={busy || (!job.enabled && !isPending && (verify || (isPlan && !view.model)))}
                 onClick={() =>
-                  submit({ action: 'routine', job: kind, op: job.enabled ? 'pause' : 'enable' })
+                  submit({
+                    action: 'routine',
+                    job: kind,
+                    op: job.enabled || isPending ? 'pause' : 'enable',
+                  })
                 }
               >
-                {job.enabled ? 'Pause' : 'Enable'}
+                {job.enabled ? 'Pause' : isPending ? 'Stop' : 'Enable'}
               </button>
             </div>
           </article>

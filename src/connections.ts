@@ -12,6 +12,7 @@ import { join, resolve, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { type Feed, feeds } from './agenda-types.ts';
 import { atomic } from './store.ts';
+import { inboxTransport } from './inbox-fault.ts';
 import { remind } from './reminder.ts';
 import { readChat, validateChat } from './chat.ts';
 import { exchange, readGmail, startGoogle, type Client } from './gmail.ts';
@@ -160,7 +161,8 @@ export class Connections {
     if (digest('telegram' + raw) !== bound) throw Error('Account changed');
     return remind(chat.parse(JSON.parse(raw)), count, this.send);
   }
-  async poll(feed: Feed, previous?: { cursor: string; bound: string }) {
+  async poll(feed: Feed, previous?: { cursor: string; bound: string }, signal?: AbortSignal) {
+    const send = inboxTransport(this.send, signal);
     const raw = this.read(feed),
       cfg = JSON.parse(raw);
     const bound = digest(feed + raw);
@@ -171,11 +173,12 @@ export class Connections {
             items: await readGmail(
               google.parse({ id: cfg.id, secret: cfg.secret, email: cfg.email }),
               grant.parse(cfg).refresh,
-              this.send,
+              send,
             ),
             cursor: '',
           }
-        : await readChat(feed, chat.parse(cfg), cursor, this.send);
+        : await readChat(feed, chat.parse(cfg), cursor, send);
+    signal?.throwIfAborted();
     if (this.read(feed) !== raw) throw Error('Account changed');
     const scope =
       feed === 'gmail'

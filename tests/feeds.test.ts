@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync, statSync } from 'node
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startGoogle, exchange, readGmail } from '../src/gmail.ts';
+import { inboxTransport, InboxFault } from '../src/inbox-fault.ts';
 import { readChat } from '../src/chat.ts';
 import { Connections } from '../src/connections.ts';
 import { parseList, advance, morning } from '../src/pace.ts';
@@ -224,4 +225,28 @@ test('Slack imports a burst over successive polls before advancing its timestamp
   );
   assert.equal(b.cursor, '19.000000');
   assert.equal((await readChat('slack', cfg, '', send)).cursor, '19.000000');
+});
+
+test('provider retry timing is bounded, and Google access failures are distinct from quotas', async () => {
+  const cases: [number, unknown, InboxFault['kind'], number][] = [
+    [403, { error: { errors: [{ reason: 'userRateLimitExceeded' }] } }, 'temporary', 0],
+    [403, { error: { errors: [{ reason: 'permissionDenied' }] } }, 'access', 0],
+    [400, { error: 'invalid_grant' }, 'access', 0],
+    [401, {}, 'access', 0],
+    [409, {}, 'configuration', 0],
+    [429, { parameters: { retry_after: 3600 } }, 'temporary', 3600000],
+    [429, { retry_after: 1.25 }, 'temporary', 1250],
+    [429, { retry_after: '987654321' }, 'temporary', 86400000],
+  ];
+  for (const [status, body, kind, ms] of cases) {
+    const read = inboxTransport(async () => Response.json(body, { status }));
+    await assert.rejects(
+      read('https://example.invalid'),
+      (e) => e instanceof InboxFault && e.kind === kind && e.retryMs === ms,
+    );
+  }
+  const response = await inboxTransport(async () => new Response(null, { status: 404 }))(
+    'https://example.invalid',
+  );
+  assert.equal(response.status, 404);
 });

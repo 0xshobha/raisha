@@ -61,11 +61,11 @@ Start the server with `RAISHA_VAULT` set to an absolute, owner-only directory ou
 | Source | Setup and import scope |
 | --- | --- |
 | Gmail | Enable Gmail API for a Google desktop OAuth client. Enter its ID, secret and expected address. Grant metadata access for that account. Raisha requests up to 12 recent starred subjects, skipping bodies and attachments. |
-| Telegram | Use a dedicated bot without a webhook or another polling client. Enter your numeric private chat ID and bot token. Polling consumes the update queue, including ignored updates. |
+| Telegram | Use a dedicated bot without a webhook or another polling client. Enter your numeric private chat ID and bot token. Send a private text and import it once to verify your ID before scheduling sync. After verification, polling consumes the update queue, including ignored updates. |
 | Discord | Enter the bot token, your user ID and its one-to-one DM channel ID. Read up to 50 messages per poll. |
 | Slack | Use an installed bot with `im:read` and `im:history`. Enter its token, your member ID and the DM channel ID. Start with 15 messages, then catch up one page per poll. |
 
-Try **Import now** before enabling recurring imports. These are limited recent views and can miss older messages. Only your own direct chat text becomes tasks. Text is limited to 280 characters. A saved credential alone does not verify access. Four consecutive sync failures pause that source. Disconnect removes its local credential and stops polling. Revoke provider access separately. Imported tasks remain.
+Try **Import now** before enabling recurring imports. These are limited recent views and can miss older messages. Only your own direct chat text becomes tasks. Text is limited to 280 characters. A saved credential alone does not verify access. Imports run in the background. Pause to stop the current read and its schedule. A network outage or rate limit triggers a delayed retry for scheduled imports. A provider's retry window also applies to manual imports, up to 24 hours. Access and configuration errors pause the source immediately. Four other consecutive failures also pause it. Disconnect removes its local credential and stops polling. Revoke provider access separately. Imported tasks remain.
 
 By default, reminders appear in the local agenda. To receive counts in Telegram, first import your own private message, then explicitly enable alerts. Only the count goes to that same chat. The worker records an attempt before sending. Check the chat if confirmation is missing. Raisha won't automatically resend that occurrence.
 

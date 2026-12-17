@@ -1,3 +1,4 @@
+import { InboxFault } from './inbox-fault.ts';
 import { Agenda, AgendaFull, StaleTask } from './agenda.ts';
 import { draftGoal, goalInput } from './priority.ts';
 import { feeds } from './agenda-types.ts';
@@ -231,6 +232,7 @@ const pair = z.object({ action: z.literal('pair'), key: z.string().max(120) }).s
 const connect = z
   .object({ action: z.literal('connect'), feed: z.enum(feeds), config: z.unknown() })
   .strict();
+const sync = z.object({ action: z.literal('sync'), feed: z.enum(feeds) }).strict();
 const disconnect = z.object({ action: z.literal('disconnect'), feed: z.enum(feeds) }).strict();
 async function agendaPost(req: IncomingMessage, res: ServerResponse) {
   const body = await readBody(req, 48000);
@@ -253,6 +255,7 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse) {
   }
   if (
     (app.needsPair() ||
+      action === 'sync' ||
       action === 'alerts' ||
       action === 'connect' ||
       action === 'disconnect' ||
@@ -277,6 +280,8 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse) {
       const { feed, config } = connect.parse(body);
       const url = vault.connect(feed, config, 'http://' + req.headers.host);
       if (url) return sendJson(res, 200, { url });
+    } else if (action === 'sync') {
+      app.startImport(sync.parse(body).feed);
     } else if (action === 'disconnect') {
       app.disconnect(disconnect.parse(body).feed);
     } else if (action === 'lock') {
@@ -287,6 +292,7 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse) {
       await app.apply(body);
     }
   } catch (error) {
+    if (error instanceof InboxFault) return sendError(res, error.retryMs ? 429 : 409, error.message);
     if (error instanceof AgendaFull || error instanceof StaleTask)
       return sendError(res, 409, error.message);
     return sendError(

@@ -1,3 +1,4 @@
+import { checkSlack, InboxFault } from './inbox-fault.ts';
 import { z } from 'zod';
 
 const TelegramUpdateSchema = z.object({
@@ -115,7 +116,9 @@ export async function readChat(
       signal: AbortSignal.timeout(9000),
     });
     if (!res.ok) throw Error('Provider unavailable');
-    return res.json();
+    const data = await res.json();
+    if (kind === 'slack') checkSlack(data);
+    return data;
   }
   const items: Batch['items'] = [];
   if (kind === 'telegram') {
@@ -142,6 +145,8 @@ export async function readChat(
       )
         items.push({ id: String(id), text: m.text });
     }
+    // A first poll must prove the configured owner before acknowledging updates.
+    if (!cursor && !items.length) throw new InboxFault('waiting');
     return { items, cursor: String(next) };
   }
   if (kind === 'discord') {

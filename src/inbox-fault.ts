@@ -1,0 +1,87 @@
+import { z } from 'zod';
+const messages = {
+  temporary: 'The provider is temporarily unavailable.',
+  access: 'Access was denied. Check permissions or reconnect the account.',
+  configuration: 'Check the account and channel settings before retrying.',
+  webhook: 'Telegram needs a dedicated bot without a webhook or another polling client.',
+  waiting:
+    'Waiting for a private message. Send the bot a task from your own account, check the numeric ID and import again.',
+};
+export class InboxFault extends Error {
+  constructor(
+    readonly kind: keyof typeof messages,
+    readonly retryMs = 0,
+  ) {
+    super(messages[kind]);
+    this.name = 'InboxFault';
+  }
+}
+
+function parseRetryAfter(headerValue: string | null): number {
+  if (!headerValue) return 0;
+  const seconds = Number(headerValue);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(Math.ceil(seconds * 1000), 86400000);
+  }
+  const parsedDate = Date.parse(headerValue);
+  if (Number.isFinite(parsedDate)) {
+    const diff = parsedDate - Date.now();
+    if (diff > 0) {
+      return Math.min(diff, 86400000);
+    }
+  }
+  return 0;
+}
+
+const cooldown = z.union([z.number().finite().nonnegative(), z.string().regex(/^\d+(\.\d+)?$/)]);
+const faultSchema = z.object({
+  retry_after: cooldown.optional(),
+  parameters: z.object({ retry_after: cooldown.optional() }).optional(),
+  error: z
+    .union([z.string(), z.object({ errors: z.array(z.object({ reason: z.string() })).optional() })])
+    .optional(),
+});
+async function failedResponse(res: Response): Promise<never> {
+  const status = res.status;
+  if (status === 409)
+    throw new InboxFault(res.url.startsWith('https://api.telegram.org/') ? 'webhook' : 'configuration');
+  const fault = faultSchema.safeParse(await res.json().catch(() => null)).data;
+  const error = fault?.error;
+  const wait = Math.max(
+    parseRetryAfter(res.headers.get('retry-after')),
+    parseRetryAfter(String(fault?.retry_after ?? fault?.parameters?.retry_after ?? '')),
+  );
+  const quota =
+    typeof error === 'object' &&
+    error.errors?.some(
+      ({ reason }) => reason === 'rateLimitExceeded' || reason === 'userRateLimitExceeded',
+    );
+  if (quota || [408, 425, 429].includes(status) || status >= 500) throw new InboxFault('temporary', wait);
+  if (status === 401 || status === 403 || error === 'invalid_grant' || error === 'invalid_client')
+    throw new InboxFault('access');
+  throw new InboxFault('configuration');
+}
+export function checkSlack(data: unknown) {
+  const failure = z.object({ ok: z.literal(false), error: z.string() }).safeParse(data);
+  if (!failure.success) return;
+  const code = failure.data.error;
+  if (['ratelimited', 'internal_error', 'request_timeout', 'service_unavailable'].includes(code))
+    throw new InboxFault('temporary');
+  throw new InboxFault(code === 'channel_not_found' ? 'configuration' : 'access');
+}
+export function inboxTransport(send: typeof fetch, signal?: AbortSignal): typeof fetch {
+  return async (input, init) => {
+    signal?.throwIfAborted();
+    const active =
+      signal && init?.signal ? AbortSignal.any([signal, init.signal]) : (signal ?? init?.signal);
+    let res: Response;
+    try {
+      res = await send(input, { ...init, signal: active });
+    } catch {
+      signal?.throwIfAborted();
+      throw new InboxFault('temporary');
+    }
+    if (!res.ok && res.status !== 404) return failedResponse(res);
+    return res;
+  };
+}

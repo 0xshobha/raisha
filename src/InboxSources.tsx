@@ -153,6 +153,9 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
       {feeds.map((feed) => {
         const job = view.jobs[feed],
           configured = view.connected[feed];
+        const active = !!job.lease && job.lease.until > Date.now();
+        const waiting = !!job.retryAt && job.retryAt > Date.now();
+        const awaitingMessage = feed === 'telegram' && !view.alerts.verified;
         const Icon = { gmail: Mail, discord: MessagesSquare, telegram: Send, slack: Hash }[feed];
         return (
           <article key={feed} className="day-routine">
@@ -174,10 +177,27 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
               </small>
             </div>
             <p>{guides[feed]}</p>
-            {configured && job.result && <p>{job.result}</p>}
+            {configured && job.result && <p>Last import · {job.result}</p>}
+            {active && (
+              <p role="status">
+                {job.lease?.cancelled ? 'Stopping import…' : 'Importing in the background…'}
+              </p>
+            )}
+            {waiting && !job.enabled && (
+              <p>
+                Retry available{' '}
+                {new Date(job.retryAt!).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+              </p>
+            )}
             {job.error && (
               <p role="status" className="routine-error">
-                {job.error}
+                {job.error}{' '}
+                {job.enabled &&
+                  !active &&
+                  job.next > Date.now() &&
+                  'Retry scheduled for ' +
+                    new Date(job.next).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) +
+                    ' IST.'}
               </p>
             )}
             {configured && feed === 'telegram' && view.paired && (
@@ -190,19 +210,23 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
                     <button
                       type="button"
                       className="outlined"
-                      disabled={busy}
-                      onClick={() => submit({ action: 'routine', op: 'run', job: feed })}
+                      disabled={busy || waiting || active}
+                      onClick={() => submit({ action: 'sync', feed })}
                     >
                       Import now
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || (awaitingMessage && !job.enabled && !active)}
                       onClick={() =>
-                        submit({ action: 'routine', op: job.enabled ? 'pause' : 'enable', job: feed })
+                        submit({
+                          action: 'routine',
+                          op: job.enabled || active ? 'pause' : 'enable',
+                          job: feed,
+                        })
                       }
                     >
-                      {job.enabled ? 'Pause' : 'Sync every ' + job.period + ' min'}
+                      {job.enabled ? 'Pause' : active ? 'Stop import' : 'Sync every ' + job.period + ' min'}
                     </button>
                     <button type="button" disabled={busy} onClick={() => choose(feed)}>
                       Disconnect
