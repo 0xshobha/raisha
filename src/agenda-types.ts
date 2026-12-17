@@ -1,0 +1,49 @@
+import type { Interval } from './pace.ts';
+
+export const feeds = ['gmail', 'telegram', 'discord', 'slack'] as const;
+export type Feed = (typeof feeds)[number];
+export type Job = Feed | 'brief' | 'check' | 'plan';
+export type Task = {
+  id: string;
+  title: string;
+  due: number | null;
+  repeat: Interval;
+  starred: boolean;
+  note: string;
+  source: Feed | 'local' | 'import';
+  version: number;
+  created: number;
+  completed: number | null;
+  archived: boolean;
+  notified: boolean;
+};
+export type Routine = {
+  enabled: boolean;
+  next: number;
+  period: number;
+  failures: number;
+  finished?: number;
+  result?: string;
+  error?: string;
+  lease?: { id: string; until: number };
+};
+export type Entry = { at: number; kind: Job | 'task'; detail: string; task?: string };
+export type AgendaView = {
+  tasks: Task[];
+  jobs: Record<Job, Routine>;
+  history: Entry[];
+  beat: number;
+  connected: Record<Feed, boolean>;
+  model: boolean;
+  vault: boolean;
+  googleReady: boolean;
+};
+export const names: Record<Job, string> = {
+  gmail: 'Gmail',
+  telegram: 'Telegram',
+  slack: 'Slack',
+  discord: 'Discord',
+  check: 'Contract watch',
+  brief: 'Morning briefing',
+  plan: 'Focus plan',
+};

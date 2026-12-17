@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { startGoogle, exchange, readGmail } from '../src/gmail.ts';
+import { readChat } from '../src/chat.ts';
+import { Connections } from '../src/connections.ts';
+import { parseList, advance, morning } from '../src/pace.ts';
+
+function queue(...responses: unknown[]) {
+  const calls: { url: string; body: string }[] = [];
+  const send: typeof fetch = async (url, init) => {
+    assert.equal(init?.redirect, 'error');
+    assert.ok(init.signal);
+    calls.push({ url: String(url), body: String(init?.body ?? '') });
+    assert.ok(responses.length, 'Unexpected request');
+    const reply = responses.shift();
+    return reply instanceof Response ? reply : Response.json(reply);
+  };
+  return { calls, send };
+}
+const client = { id: 'test.apps.googleusercontent.com', secret: 'test-only', email: 'owner@example.com' };
+const redirect = 'http://127.0.0.1:4173/connect/google';
+const googleGrant = {
+  scope: 'https://www.googleapis.com/auth/gmail.metadata',
+  access_token: 'short',
+  refresh_token: 'offline',
+};
+const me = { emailAddress: client.email };
+test('Google limits grants to metadata, matches the account and binds the code to PKCE', async () => {
+  const { url, state, verifier } = startGoogle(client, redirect);
+  const p = new URL(url).searchParams;
+  assert.equal(p.get('scope'), googleGrant.scope);
+  assert.equal(p.get('code_challenge'), createHash('sha256').update(verifier).digest('base64url'));
+  assert.equal(p.get('state'), state);
+  assert.ok(!url.includes(client.secret));
+  const { calls, send } = queue(googleGrant, me);
+  assert.equal(await exchange(client, redirect, verifier, 'test', send), 'offline');
+  assert.equal(new URLSearchParams(calls[0].body).get('code_verifier'), verifier);
+  await assert.rejects(
+    exchange(
+      client,
+      redirect,
+      verifier,
+      'test',
+      queue({ ...googleGrant, scope: googleGrant.scope + ' other' }, me).send,
+    ),
+  );
+  await assert.rejects(
+    exchange(
+      client,
+      redirect,
+      verifier,
+      'test',
+      queue(googleGrant, { emailAddress: 'other@example.com' }).send,
+    ),
+  );
+});
+test('Gmail retains only the subject of still-starred messages and rejects a failed refresh', async () => {
+  const row = {
+    id: 'a',
+    labelIds: ['STARRED'],
+    snippet: 'never keep',
+    payload: { headers: [{ name: 'Subject', value: 'Review release' }] },
+  };
+  const { send, calls } = queue(
+    googleGrant,
+    me,
+    {
+      messages: [
+        { id: 'a', threadId: '1' },
+        { id: 'b', threadId: '2' },
+      ],
+    },
+    row,
+    { ...row, id: 'b', labelIds: [] },
+  );
+  assert.deepEqual(await readGmail(client, 'offline', send), [{ id: 'a', text: 'Review release' }]);
+  assert.ok(calls[2].url.includes('labelIds=STARRED'));
+  assert.ok(calls[3].url.includes('format=metadata'));
+  await assert.rejects(readGmail(client, 'offline', queue(new Response(null, { status: 401 })).send));
+});
+const tg = { channel: '17', owner: '17', token: '12345:dummy-only' };
+const bot = { ok: true, result: { id: 12345, is_bot: true } };
+const message = {
+  chat: { type: 'private', id: 17 },
+  from: { id: 17, is_bot: false },
+  text: '<img> Untrusted',
+  message_id: 35,
+};
+test('Telegram checks the sender separately from the bot and chat, then advances past ignored updates', async () => {
+  const messages = [
+    message,
+    message,
+    { ...message, chat: { id: 17, type: 'group' } },
+    { ...message, from: { id: 18 } },
+    { ...message, from: { id: 17, is_bot: true } },
+  ];
+  const { send, calls } = queue(bot, {
+    ok: true,
+    result: messages.map((m, i) => ({ update_id: i + 10, message: m })),
+  });
+  assert.deepEqual(await readChat('telegram', tg, '11', send), {
+    items: [{ id: '11', text: message.text }],
+    cursor: '15',
+  });
+  assert.ok(calls[1].url.endsWith('offset=11'));
+  await assert.rejects(readChat('telegram', { ...tg, channel: '33' }, '', send));
+  assert.equal(calls.length, 2);
+});
+test('Discord limits reads to the selected DM, excludes bots and preserves snowflake precision', async () => {
+  const cfg = { token: 'test-only', owner: '17', channel: '77' };
+  const channel = { id: '77', type: 1, recipients: [{ id: '17' }] };
+  const msg = { id: '999999999999999999', author: { id: '17' }, channel_id: '77', content: 'Task' };
+  const { send, calls } = queue(channel, [
+    msg,
+    { ...msg, id: '1000000000000000000', author: { id: '17', bot: true } },
+  ]);
+  const batch = await readChat('discord', cfg, '999999999999999998', send);
+  assert.deepEqual(batch, { items: [{ id: msg.id, text: 'Task' }], cursor: '1000000000000000000' });
+  assert.ok(calls.every((c) => !c.url.includes(cfg.token) && c.url.includes('/channels/77')));
+  await assert.rejects(readChat('discord', cfg, '', queue({ ...channel, type: 0 }).send));
+  await assert.rejects(readChat('discord', cfg, '', queue(channel, [{ ...msg, channel_id: '99' }]).send));
+});
+test('Slack rejects unexpected channels and filters duplicate timestamps, bot messages and other senders', async () => {
+  const cfg = { token: 'test-only', owner: 'U99', channel: 'D42' };
+  const channel = { id: 'D42', user: 'U99', is_im: true };
+  const msg = { user: 'U99', type: 'message', text: 'Read', ts: '1000000000.000123' };
+  const { send, calls } = queue(
+    { ok: true, channel },
+    {
+      ok: true,
+      messages: [
+        msg,
+        { ...msg, ts: '1000000000.000122' },
+        { ...msg, bot_id: 'bot' },
+        { ...msg, user: 'U88' },
+      ],
+    },
+  );
+  assert.deepEqual((await readChat('slack', cfg, '1000000000.000122', send)).items, [
+    { id: msg.ts, text: 'Read' },
+  ]);
+  assert.ok(calls.every((c) => !c.url.includes(cfg.token) && c.url.includes('channel=D42')));
+  await assert.rejects(
+    readChat('slack', cfg, '', queue({ ok: true, channel: { ...channel, user: 'U88' } }).send),
+  );
+});
+test('credentials stay in private files, login state is single-use and pairing expires on lock', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'raisha-vault-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { send, calls } = queue(googleGrant, me);
+  const c = new Connections(dir, send);
+  assert.equal(c.pair('invalid'), false);
+  const session = c.pair(readFileSync(join(dir, 'pair'), 'utf8'));
+  assert.ok(session && c.authorized('raisha_owner=' + session));
+  const url = new URL(c.connect('gmail', client, 'http://127.0.0.1:4173')!);
+  const cb = new URL(redirect + '?code=test');
+  await assert.rejects(c.finish(cb));
+  assert.equal(calls.length, 0);
+  cb.searchParams.set('state', url.searchParams.get('state')!);
+  await c.finish(cb);
+  assert.ok(c.status().gmail);
+  assert.equal(statSync(join(dir, 'gmail')).mode & 0o777, 0o600);
+  await assert.rejects(c.finish(cb));
+  c.disconnect('gmail');
+  assert.equal(c.status().gmail, false);
+  c.lock();
+  assert.ok(!c.authorized('raisha_owner=' + session));
+});
+test('India weekdays, missed intervals and checklist import', () => {
+  const friday = Date.parse('2026-12-18T00:30:00+05:30');
+  assert.equal(advance(friday, 'weekdays', friday), friday + 3 * 86400000);
+  assert.equal(advance(friday, 'hourly', friday + 7200000), friday + 10800000);
+  assert.equal(morning(friday), friday + 7.5 * 3600000);
+  assert.deepEqual(parseList('- [x] Done\n- [ ] Read\n* Read\n2. Next'), ['Read', 'Next']);
+  assert.throws(() => parseList('["good",false]'));
+  assert.throws(() => parseList('["bad",]'));
+});

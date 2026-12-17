@@ -1,0 +1,167 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  realpathSync,
+  unlinkSync,
+} from 'node:fs';
+import { join, resolve, isAbsolute } from 'node:path';
+import { z } from 'zod';
+import { type Feed, feeds } from './agenda-types.ts';
+import { atomic } from './store.ts';
+import { readChat, validateChat } from './chat.ts';
+import { exchange, readGmail, startGoogle, type Client } from './gmail.ts';
+
+const chat = z
+  .object({ token: z.string().trim(), channel: z.string().trim(), owner: z.string().trim() })
+  .strict();
+const google = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .max(240)
+      .regex(/^[a-zA-Z0-9._-]+\.apps\.googleusercontent\.com$/),
+    secret: z.string().trim().min(8).max(300),
+    email: z.string().trim().email().max(256),
+  })
+  .strict();
+const grant = google.extend({ refresh: z.string().min(1) });
+const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+const key = () => randomBytes(32).toString('base64url');
+type Pending = { client: Client; verifier: string; state: string; redirect: string; until: number };
+
+export class Connections {
+  private pending?: Pending;
+  private session = '';
+  private expires = 0;
+  private root?: string;
+  constructor(
+    dir = process.env.RAISHA_VAULT,
+    private readonly send: typeof fetch = fetch,
+  ) {
+    if (!dir) return;
+    if (!isAbsolute(dir)) throw Error('Choose an absolute private directory');
+    mkdirSync(dir, { mode: 0o700, recursive: true });
+    const root = realpathSync(dir),
+      st = lstatSync(dir);
+    if (
+      !st.isDirectory() ||
+      st.uid !== process.getuid?.() ||
+      (st.mode & 0o077) !== 0 ||
+      root === resolve('.') ||
+      root.startsWith(resolve('.') + '/')
+    )
+      throw Error('Choose a private folder outside the checkout');
+    this.root = root;
+    if (!existsSync(join(root, 'pair')))
+      writeFileSync(join(root, 'pair'), key() + '\n', { mode: 0o600, flag: 'wx' });
+  }
+  get available() {
+    return !!this.root;
+  }
+  private file(name: Feed | 'pair') {
+    if (!this.root) throw Error('Private folder required');
+    return join(this.root, name);
+  }
+  private read(name: Feed | 'pair') {
+    const file = this.file(name);
+    const st = lstatSync(file);
+    if (!st.isFile() || st.nlink !== 1 || st.uid !== process.getuid?.() || st.mode & 0o077)
+      throw Error('Private file required');
+    return readFileSync(file, 'utf8').trim();
+  }
+  pair(value: string) {
+    const a = Buffer.from(this.read('pair')),
+      b = Buffer.from(value.trim());
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+    this.session = key();
+    this.expires = Date.now() + 86400000;
+    return this.session;
+  }
+  authorized(cookie = '') {
+    return (
+      !!this.session &&
+      Date.now() < this.expires &&
+      cookie.split(';').some((p) => p.trim() === 'raisha_owner=' + this.session)
+    );
+  }
+  lock() {
+    this.session = '';
+    this.pending = undefined;
+  }
+  status() {
+    return Object.fromEntries(feeds.map((f) => [f, !!this.root && existsSync(this.file(f))])) as Record<
+      Feed,
+      boolean
+    >;
+  }
+  connect(feed: Feed, config: unknown, origin: string) {
+    if (!this.available || this.status()[feed]) throw Error('Cannot replace existing account');
+    if (feed === 'gmail') {
+      const client = google.parse(config),
+        redirect = origin + '/connect/google';
+      const { url, verifier, state } = startGoogle(client, redirect);
+      this.pending = { client, redirect, verifier, state, until: Date.now() + 600000 };
+      return url;
+    }
+    const cfg = chat.parse(config);
+    validateChat(feed, cfg);
+    atomic(this.file(feed), cfg);
+  }
+  async finish(url: URL) {
+    const p = this.pending;
+    if (
+      !p ||
+      p.until < Date.now() ||
+      p.redirect !== url.origin + url.pathname ||
+      url.searchParams.get('state') !== p.state
+    )
+      throw Error('Expired connection');
+    this.pending = undefined;
+    const code = url.searchParams.get('code');
+    if (!code || code.length > 4096) throw Error('Consent required');
+    const session = this.session;
+    const refresh = await exchange(p.client, p.redirect, p.verifier, code, this.send);
+    if (!session || session !== this.session || this.status().gmail || this.pending)
+      throw Error('Connection interrupted');
+    atomic(this.file('gmail'), { ...p.client, refresh });
+  }
+  disconnect(feed: Feed) {
+    if (feed === 'gmail') this.pending = undefined;
+    if (this.status()[feed]) unlinkSync(this.file(feed));
+  }
+  async poll(feed: Feed, previous?: { cursor: string; bound: string }) {
+    const raw = this.read(feed),
+      cfg = JSON.parse(raw);
+    const bound = digest(feed + raw);
+    const cursor = previous?.bound === bound ? previous.cursor : '';
+    const result =
+      feed === 'gmail'
+        ? {
+            items: await readGmail(
+              google.parse({ id: cfg.id, secret: cfg.secret, email: cfg.email }),
+              grant.parse(cfg).refresh,
+              this.send,
+            ),
+            cursor: '',
+          }
+        : await readChat(feed, chat.parse(cfg), cursor, this.send);
+    if (this.read(feed) !== raw) throw Error('Account changed');
+    const scope =
+      feed === 'gmail'
+        ? cfg.email.toLowerCase()
+        : [cfg.channel, cfg.owner, feed === 'telegram' ? cfg.token.split(':')[0] : ''].join('-');
+    return {
+      cursor: result.cursor,
+      bound,
+      items: result.items.map((m) => ({
+        id: digest(JSON.stringify([feed, scope, m.id])),
+        text: m.text.trim().slice(0, 280),
+      })),
+    };
+  }
+}
