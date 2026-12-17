@@ -1,8 +1,8 @@
 import { startupAction, unconfirmed } from './recovery.ts';
 import { freshBeat, watchdog } from './watchdog.ts';
 import { InboxFault } from './inbox-fault.ts';
-import { Agenda, AgendaFull, StaleTask } from './agenda.ts';
-import { draftGoal, goalInput } from './priority.ts';
+import { Agenda, PlanLimit, AgendaFull, StaleTask } from './agenda.ts';
+import { goalInput } from './priority.ts';
 import { feeds } from './agenda-types.ts';
 import { z } from 'zod';
 import { canDecide, editMeta, overview, checked } from './workspace.ts';
@@ -340,6 +340,7 @@ async function agendaPost(req: IncomingMessage, res: ServerResponse, origin: str
       await app.apply(body);
     }
   } catch (error) {
+    if (error instanceof PlanLimit) return sendError(res, 429, error.message);
     if (error instanceof InboxFault) return sendError(res, error.retryMs ? 429 : 409, error.message);
     if (error instanceof AgendaFull || error instanceof StaleTask)
       return sendError(res, 409, error.message);
@@ -373,10 +374,15 @@ async function goalPost(req: IncomingMessage, res: ServerResponse) {
   const controller = new AbortController();
   res.once('close', () => controller.abort());
   try {
-    const titles = await draftGoal(input.data, controller.signal);
+    const titles = await app.draft(input.data, controller.signal);
     if (!allowed()) return sendError(res, 401, 'Unlock personal data.');
     return sendJson(res, 200, { titles });
-  } catch {
+  } catch (error) {
+    if (error instanceof PlanLimit) {
+      // The durable provider deadline takes precedence over the short draft debounce.
+      draftAllowedAt = 0;
+      return sendJson(res, 429, { error: error.message, retryAt: error.until });
+    }
     return sendError(res, 503, 'No usable task list returned. Try a shorter goal.');
   } finally {
     drafting = false;

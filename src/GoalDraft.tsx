@@ -1,3 +1,4 @@
+import { routineTime } from './time.ts';
 import { useState, useEffect, useRef } from 'react';
 
 interface GoalDraftProps {
@@ -28,6 +29,13 @@ export function GoalDraft({ submit, busy, close }: GoalDraftProps) {
         body: JSON.stringify({ goal }),
       });
       if (!res.ok) {
+        if (res.status === 429) {
+          const { retryAt } = await res.json();
+          if (Number.isSafeInteger(retryAt) && retryAt > 0 && retryAt < 8640000000000000) {
+            setError('Daily planning quota reached. Try after ' + routineTime(retryAt) + '.');
+            return;
+          }
+        }
         setError(
           res.status === 429
             ? 'Wait ten seconds before another draft.'

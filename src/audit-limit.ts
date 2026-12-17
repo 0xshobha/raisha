@@ -27,7 +27,16 @@ export function dailyLimit(home: string, audit: Audit): number | undefined {
       typeof failed.error !== 'string'
     )
       return;
-    const match = /^Model provider google:[\w.-]+ failed: 429 (\[[\s\S]+\])$/.exec(failed.error);
+    return quotaRetryAt(failed.error, at);
+  } catch {
+    // A portable log may have no private checkpoint.
+  }
+}
+
+export function quotaRetryAt(reason: unknown, at: number): number | undefined {
+  if (typeof reason !== 'string' || reason.length > 256 * 1024) return;
+  try {
+    const match = /^Model provider google:[\w.-]+ failed: 429 (\[[\s\S]+\])$/.exec(reason);
     if (!match) return;
     const error = JSON.parse(match[1])[0]?.error;
     if (error?.code !== 429 || error.status !== 'RESOURCE_EXHAUSTED' || !Array.isArray(error.details))
@@ -49,6 +58,6 @@ export function dailyLimit(home: string, audit: Audit): number | undefined {
     }
     if (daily && delay > 0 && delay <= 86400) return Math.ceil((at + delay * 1000) / 60000) * 60000;
   } catch {
-    // A portable log may have no private checkpoint.
+    // Unstructured failures carry no usable retry time.
   }
 }

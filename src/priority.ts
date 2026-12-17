@@ -115,7 +115,7 @@ async function runPlanner(
   });
 
   const app = createOmega({
-    providers: [createProviderFromModel(model)],
+    providers: [createProviderFromModel(model, { retry: false })],
     tools: [],
   });
 

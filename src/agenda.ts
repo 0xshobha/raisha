@@ -17,7 +17,8 @@ import {
 } from './agenda-types.ts';
 import { InboxFault } from './inbox-fault.ts';
 import { Connections } from './connections.ts';
-import { plan, type Load } from './priority.ts';
+import { quotaRetryAt } from './audit-limit.ts';
+import { draftGoal, plan, type Load } from './priority.ts';
 import { list } from './store.ts';
 import { auditDirectory, audits } from './audit.ts';
 import { overnight } from './morning.ts';
@@ -323,6 +324,12 @@ export function initializeAgenda(db: DatabaseSync, state: State) {
   db.prepare('INSERT OR IGNORE INTO agenda VALUES (1,?)').run(JSON.stringify(state));
 }
 
+export class PlanLimit extends Error {
+  constructor(readonly until: number) {
+    super('Daily planning quota reached.');
+  }
+}
+
 export class Agenda {
   private db: DatabaseSync;
   private readonly dir: string;
@@ -367,6 +374,23 @@ export class Agenda {
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
+    }
+  }
+  async draft(input: unknown, signal?: AbortSignal) {
+    const until = this.state().jobs.plan.retryAt;
+    const now = this.clock();
+    if (until && until > now) throw new PlanLimit(until);
+    try {
+      return await draftGoal(input, signal);
+    } catch (error) {
+      const at = this.clock();
+      const retry = quotaRetryAt(error instanceof Error ? error.message : undefined, at);
+      if (!retry || this.stopped) throw error;
+      const limit = this.transaction((s) => {
+        keepCooldown(s.jobs.plan, at, retry - at);
+        return s.jobs.plan.retryAt!;
+      });
+      throw new PlanLimit(limit);
     }
   }
   private overnight(now: number) {
@@ -555,6 +579,7 @@ export class Agenda {
       const j = s.jobs[kind],
         now = this.clock();
       if (j.retryAt && j.retryAt > now) {
+        if (manual && kind === 'plan') throw new PlanLimit(j.retryAt);
         if (manual) throw new InboxFault('temporary', j.retryAt - now);
         return;
       }
@@ -682,6 +707,16 @@ export class Agenda {
         j.error = error.message;
         log(s, { kind, at, detail: error.message });
         return;
+      }
+      if (!result && kind === 'plan' && error instanceof Error) {
+        const retry = quotaRetryAt(error.message, at);
+        if (retry) {
+          keepCooldown(j, at, retry - at);
+          j.next = nextDaily(at, j.schedule);
+          j.error = new PlanLimit(j.retryAt!).message;
+          log(s, { kind, at, detail: j.error });
+          return;
+        }
       }
       if (!result) {
         j.failures++;

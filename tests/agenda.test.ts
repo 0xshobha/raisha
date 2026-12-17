@@ -1541,3 +1541,76 @@ test('a missed midnight appointment still runs once after several days offline',
   assert.equal(a.view().jobs.brief.next, at + 86400000);
   assert.equal(a.view().history.filter((e) => e.kind === 'brief').length, 1);
 });
+
+function refusePlanning(t: import('node:test').TestContext) {
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'offline-replay';
+  t.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  let calls = 0;
+  const error = {
+    code: 429,
+    status: 'RESOURCE_EXHAUSTED',
+    message: 'PRIVATE_ERROR',
+    details: [
+      {
+        '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+        violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }],
+      },
+      { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '61s' },
+    ],
+  };
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return new Response(JSON.stringify([{ error }]), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+  return () => calls;
+}
+
+test('goal API reports the same daily deadline on immediate retries and hides the provider response', async (t) => {
+  const count = refusePlanning(t);
+  const { post, origin } = await webAgenda(t, 'quota-http', false);
+  const goal = () => post({ goal: 'PRIVATE_GOAL' }, '', origin, '/api/goal');
+  const first = await goal();
+  assert.equal(first.code, 429);
+  assert.ok(JSON.parse(first.body).retryAt > Date.now());
+  assert.doesNotMatch(first.body, /PRIVATE_/);
+  assert.equal((await goal()).body, first.body);
+  assert.equal((await post(job('plan'))).code, 429);
+  assert.equal(count(), 1);
+});
+
+test('daily model quota survives reopening and blocks both planner actions without blocking a local brief', async (t) => {
+  const count = refusePlanning(t);
+  let clock = Date.parse('2026-12-17T07:58:00+05:30');
+  const open = () => new Agenda(join(home, 'planner-limit'), new Connections(), undefined, () => clock);
+  const a = open();
+  await a.apply(job('plan', 'enable'));
+  await assert.rejects(a.draft({ goal: 'PRIVATE_GOAL' }), /Daily planning quota/);
+  assert.equal(a.view().jobs.plan.retryAt, clock + 120000);
+  a.close();
+  const b = open();
+  t.after(() => b.close());
+  await assert.rejects(b.apply(job('plan')), /Daily planning quota/);
+  await assert.rejects(b.draft({ goal: 'Other' }), /Daily planning quota/);
+  await b.apply(job('brief'));
+  assert.match(b.view().jobs.brief.result!, /open tasks/);
+  assert.equal(count(), 1);
+  clock += 120000;
+  await b.tick();
+  assert.equal(count(), 2);
+  const view = b.view();
+  assert.equal(view.jobs.plan.retryAt, clock + 120000);
+  assert.equal(view.jobs.plan.next, clock + 86400000);
+  assert.equal(view.jobs.plan.failures, 0);
+  assert.match(view.jobs.plan.error!, /Daily planning quota/);
+  assert.doesNotMatch(JSON.stringify(view), /PRIVATE_/);
+  clock += 120000;
+  await b.tick();
+  assert.equal(count(), 2);
+});
