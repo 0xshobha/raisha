@@ -14,7 +14,7 @@ import { ConfigSchema } from './probe.ts';
 
 type Git = (...args: string[]) => Buffer;
 
-function sameFiles(git: Git, revision: string, prefix: string, files: Map<string, Buffer>) {
+export function sameFiles(git: Git, revision: string, prefix: string, files: Map<string, Buffer>) {
   const entries = git('ls-tree', '--full-tree', '-z', revision + ':' + prefix.slice(0, -1))
     .toString()
     .split('\0');

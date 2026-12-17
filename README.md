@@ -192,6 +192,18 @@ pnpm shift watch <completed-sample-repair-id>
 
 Leave the host awake. A separate crew checks 29 disjoint batches of 300 integer inputs over seven hours. Every 15 minutes it checks the patch digest, measures the original, checks the candidate, requests the base gate if configured and records the review. The first batch runs immediately. If the model stream breaks mid-answer during an audit, Omega discards the partial reply and retries that model step once after two seconds. The extra call can incur a charge. A retry is logged and never repeats verification. A missing batch, unresolved provider failure or stopped process invalidates the run. Restart with a new log. The default workspace keeps raw audit logs in `runs/`. A custom `RAISHA_HOME` uses its own `runs/` subdirectory for new audits and reads only that location. Older logs remain in place. Raw JSON lines and private journals in `.raisha/` require review before sharing. A partial log proves only the elapsed work.
 
+### Reproduce the measurements offline
+
+From a Git checkout containing the logged base commit and its unchanged `sample/`, use a trusted copy of the proposed sample folder, including the regression test. Keep the original session filename.
+
+```sh
+pnpm shift verify-audit runs/<session>.jsonl .raisha/<shift-id>/candidate
+```
+
+This reads a snapshot of the log. It compares the sample tree and proposal fingerprint, repeats the regression in a sandbox and replays each reviewed range against both versions. It checks the miss counts and first mismatch examples. The output includes the log hash and elapsed time. No provider credentials or owner database are needed.
+
+Exit 0 requires a completed seven-hour record and zero candidate misses. Exit 2 means the reviewed portion matched but the run is still incomplete. Exit 1 indicates a mismatch, interruption, remaining candidate misses or a failed check. A replay checks consistency. It cannot authenticate the timestamps, prove who ran the agents or confirm a cloud decision.
+
 ## Own inputs and cloud checks
 
 Set `RAISHA_TARGET` to a flat directory with a `contract.md`, `cases.json`, a self-contained ES module and a Node test. Follow [the example](sample/cases.json). Each case takes one finite number and expects one finite number. Use regular files up to 64 KiB each and reserve `regression.test.mjs` for Raisha. This version supports one module per assignment. The extended range audit is specific to the included delivery contract. Candidate checks also work for other supported modules in a tracked subdirectory. Keep the same `RAISHA_TARGET` when checking the proposal.

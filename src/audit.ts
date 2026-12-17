@@ -109,9 +109,16 @@ export function audits(dir = auditDirectory(), now = Date.now()): Audit[] {
 }
 
 function parseJsonlFile(filePath: string, now: number): Audit | null {
+  try {
+    return parseAudit(fs.readFileSync(filePath, 'utf8'), filePath, now);
+  } catch {
+    return null;
+  }
+}
+
+export function parseAudit(text: string, filePath: string, now: number): Audit | null {
   let rows: LogRow[];
   try {
-    const text = fs.readFileSync(filePath, 'utf8');
     rows = text
       .split('\n')
       .slice(0, -1)

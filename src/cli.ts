@@ -22,6 +22,14 @@ async function startShift() {
   return create(request, correctOnce);
 }
 async function main() {
+  if (command === 'verify-audit' && arg && words.length === 1) {
+    const { verifyAudit } = await import('./verify-audit.ts');
+    const report = verifyAudit(arg, words[0]);
+    console.log(JSON.stringify(report, null, 2));
+    if (!report.complete) process.exitCode = 2;
+    else if (report.candidateMisses) process.exitCode = 1;
+    return;
+  }
   if (command === 'backup' || command === 'restore') {
     if (!arg || !arg.endsWith('.raisha') || words.length !== (command === 'backup' ? 1 : 2))
       throw Error('Invalid arguments');
@@ -83,7 +91,11 @@ async function main() {
   if (result.state === 'failed') process.exitCode = 1;
 }
 main().catch((error) => {
-  if (command === 'backup' || command === 'restore')
+  if (command === 'verify-audit')
+    console.error(
+      'Could not reproduce audit evidence. Check the complete lines, original Git revision, trusted sample proposal and sandbox.',
+    );
+  else if (command === 'backup' || command === 'restore')
     console.error(
       'Agenda operation failed. Check private paths, key, archive integrity and unused destination. See README.',
     );
