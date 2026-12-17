@@ -2,9 +2,8 @@ import { z } from 'zod';
 
 export const cadence = z.enum(['once', 'hourly', 'daily', 'weekdays', 'weekly']);
 export type Interval = z.infer<typeof cadence>;
-const hour = 3600000,
-  day = 24 * hour;
-export const ist = 5.5 * hour;
+import { hour, day, ist } from './time.ts';
+export { morning } from './time.ts';
 
 export function advance(due: number, repeat: Interval, now: number) {
   if (repeat === 'once') return null;
@@ -15,11 +14,6 @@ export function advance(due: number, repeat: Interval, now: number) {
     if (dow === 0 || dow === 6) next += (dow === 6 ? 2 : 1) * day;
   }
   return next;
-}
-
-export function morning(now: number, at = 8) {
-  const candidate = Math.floor((now + ist) / day) * day - ist + at * hour;
-  return candidate > now ? candidate : candidate + day;
 }
 
 export function parseList(raw: string): string[] {

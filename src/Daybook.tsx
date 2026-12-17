@@ -1,0 +1,510 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowUpRight,
+  CheckCircle2,
+  Circle,
+  Clock3,
+  Ellipsis,
+  FileUp,
+  RefreshCw,
+  Star,
+  Sunrise,
+  ListChecks,
+  CloudOff,
+} from 'lucide-react';
+import type { Workspace } from './workspace.ts';
+import { names, type AgendaView, type Task } from './agenda-types.ts';
+import { TaskComposer } from './TaskComposer.tsx';
+import { Routines } from './Routines.tsx';
+import { InboxSources, Unlock } from './InboxSources.tsx';
+import { Dawn } from './Dawn.tsx';
+import { label } from './evidence.ts';
+import './day.css';
+
+const localTime = (value: number) =>
+  new Date(value).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+type Request = (data: object) => Promise<boolean>;
+type Props = { view: AgendaView; submit: Request; busy: boolean };
+const filters = ['Open', 'Due', 'Starred', 'Completed', 'Archive'] as const;
+function Row({ task: t, submit, busy }: { task: Task; submit: Request; busy: boolean }) {
+  const [edit, show] = useState(false);
+  const [options, more] = useState(false);
+  const act = (op: string) => submit({ action: 'task', op, id: t.id, version: t.version });
+  if (edit)
+    return (
+      <li>
+        <TaskComposer task={t} submit={submit} cancel={() => show(false)} />
+      </li>
+    );
+  return (
+    <li className="day-item">
+      <div className="day-row">
+        <button
+          type="button"
+          className="day-check"
+          disabled={busy || t.archived}
+          aria-label={(t.completed ? 'Reopen ' : 'Complete ') + t.title}
+          onClick={() => act(t.completed ? 'reopen' : 'complete')}
+        >
+          {t.completed ? <CheckCircle2 /> : <Circle />}
+        </button>
+        <div className="day-what">
+          <button
+            type="button"
+            disabled={t.archived}
+            className={t.completed ? 'done' : ''}
+            onClick={() => show(true)}
+          >
+            {t.title}
+          </button>
+          {t.note && <p>{t.note}</p>}
+          <div className="day-meta">
+            {t.source !== 'local' && <span>{t.source === 'import' ? 'Imported' : names[t.source]}</span>}
+            {t.due !== null && !t.completed && (
+              <span className={t.due <= Date.now() ? 'past' : ''}>
+                {t.due <= Date.now() ? 'Due · ' : ''}
+                {localTime(t.due)} IST
+              </span>
+            )}
+            {t.repeat !== 'once' && <span>Repeats {t.repeat}</span>}
+            {t.completed && <span>Completed {localTime(t.completed)}</span>}
+          </div>
+        </div>
+        {t.archived ? (
+          <button type="button" disabled={busy} onClick={() => act('restore')}>
+            <ArchiveRestore />
+            Restore
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              aria-label="Star task"
+              aria-pressed={t.starred}
+              className="day-star"
+              disabled={busy}
+              onClick={() => act('star')}
+            >
+              <Star />
+            </button>
+            <button
+              type="button"
+              aria-label="Task options"
+              aria-expanded={options}
+              onClick={() => more(!options)}
+            >
+              <Ellipsis />
+            </button>
+          </>
+        )}
+      </div>
+      {options && !t.archived && (
+        <div className="routine-actions">
+          {!t.completed && (
+            <>
+              <button type="button" disabled={busy} onClick={() => act('snooze')}>
+                <Clock3 />
+                In an hour
+              </button>
+              <button type="button" disabled={busy} onClick={() => act('tomorrow')}>
+                Tomorrow at 8
+              </button>
+            </>
+          )}
+          <button type="button" onClick={() => show(true)}>
+            Edit task
+          </button>
+          <button type="button" disabled={busy} onClick={() => act('archive')}>
+            <Archive />
+            Archive
+          </button>
+        </div>
+      )}
+    </li>
+  );
+}
+function Tasks({ view, submit, busy }: Props) {
+  const [filter, pick] = useState<(typeof filters)[number]>('Open');
+  const [search, query] = useState('');
+  const [importing, show] = useState(false);
+  const [text, setText] = useState('');
+  const visible = view.tasks
+    .filter((t) => {
+      if (![t.title, t.note, t.source].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+        return false;
+      if (filter === 'Archive') return t.archived;
+      if (t.archived) return false;
+      if (filter === 'Completed') return !!t.completed;
+      return (
+        !t.completed &&
+        (filter === 'Open' ||
+          (filter === 'Starred' && t.starred) ||
+          (filter === 'Due' && t.due !== null && t.due <= Date.now()))
+      );
+    })
+    .sort((a, b) => Number(b.starred) - Number(a.starred) || (a.due ?? Infinity) - (b.due ?? Infinity));
+  function reset() {
+    pick('Open');
+    query('');
+  }
+  return (
+    <section className="day-tasks">
+      <div className="split">
+        <h2>My tasks</h2>
+        <button type="button" aria-expanded={importing} onClick={() => show(!importing)}>
+          <FileUp />
+          {importing ? 'Close import' : 'Import list'}
+        </button>
+      </div>
+      {importing ? (
+        <form
+          className="day-import"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await submit({ action: 'import', text })) {
+              setText('');
+              show(false);
+              reset();
+            }
+          }}
+        >
+          <label>
+            Paste a list, Markdown checklist or JSON array of titles
+            <textarea
+              rows={5}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              required
+              maxLength={32000}
+            />
+          </label>
+          <small>Up to 100 titles. Completed boxes and existing open titles are skipped.</small>
+          <button type="submit" className="primary" disabled={busy || !text.trim()}>
+            Import tasks
+          </button>
+        </form>
+      ) : (
+        <TaskComposer
+          submit={async (data) => {
+            const success = await submit(data);
+            if (success) reset();
+            return success;
+          }}
+        />
+      )}
+      <div className="day-filters">
+        {filters.map((f) => (
+          <button type="button" key={f} aria-pressed={filter === f} onClick={() => pick(f)}>
+            {f}
+          </button>
+        ))}
+      </div>
+      {(view.tasks.length > 3 || search) && (
+        <input
+          type="search"
+          placeholder="Search tasks and notes"
+          aria-label="Search tasks and notes"
+          value={search}
+          onChange={(e) => query(e.target.value)}
+        />
+      )}
+      {visible.length ? (
+        <ul>
+          {visible.map((t) => (
+            <Row key={t.id} task={t} busy={busy} submit={submit} />
+          ))}
+        </ul>
+      ) : (
+        <div className="day-empty">
+          <ListChecks />
+          <span>
+            {view.tasks.length ? 'No matching tasks.' : 'Add a reminder above, or bring in a list.'}
+          </span>
+        </div>
+      )}
+    </section>
+  );
+}
+function Activity({ view }: { view: AgendaView }) {
+  const recent = view.history.filter(
+    (e) =>
+      !(e.kind === 'plan' && e.at === view.jobs.plan.finished) &&
+      !(e.kind === 'brief' && e.at === view.jobs.brief.finished),
+  );
+  return (
+    <section className="day-log">
+      <h2>Recent activity</h2>
+      {!recent.length && <p>Completed tasks, reminders and routine results will appear here.</p>}
+      {recent.slice(0, 12).map((e, i) => (
+        <div key={e.at + '-' + i}>
+          <small>
+            {localTime(e.at)} IST · {e.kind === 'task' ? 'Task' : names[e.kind]}
+          </small>
+          <p>
+            {e.detail}
+            {e.task && ' · ' + (view.tasks.find((t) => t.id === e.task)?.title ?? 'Task')}
+          </p>
+        </div>
+      ))}
+    </section>
+  );
+}
+function Today({ d, go, ...props }: Props & { d: Workspace; go: (path: string) => void }) {
+  const { view, submit, busy } = props;
+  const audits = d.audits.filter((a) => a.status === 'running').length;
+  const reviews = d.shifts.filter(
+    (s) =>
+      !s.owner && !s.invalid && !d.meta[s.id].archived && s.patch && ['held', 'review'].includes(s.state),
+  );
+  const pending = view.tasks.filter((t) => !t.archived && !t.completed);
+  const due = pending.filter((t) => t.due && t.due <= Date.now());
+  const main = due[0] || pending.find((t) => t.starred);
+  const date = new Date().toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  });
+  const plan = view.jobs.plan;
+  const next = Object.entries(view.jobs)
+    .filter(([, v]) => v.enabled)
+    .sort((a, b) => a[1].next - b[1].next)[0];
+  return (
+    <>
+      <div className="day-cover">
+        <Dawn />
+        <div>
+          <span>
+            <Sunrise />
+            {date} · IST
+          </span>
+          <h1>
+            {main
+              ? main.title
+              : reviews.length
+                ? reviews.length +
+                  (reviews.length === 1 ? ' patch needs a decision' : ' patches need a decision')
+                : 'Your day with Raisha'}
+          </h1>
+          <p>
+            {pending.length} open {pending.length === 1 ? 'task' : 'tasks'} · {due.length} due · {audits}{' '}
+            {audits === 1 ? 'audit' : 'audits'} running
+          </p>
+        </div>
+      </div>
+      <div className="day-columns">
+        <div>
+          <Tasks {...props} />
+          <section className="day-reviews">
+            <h2>Waiting for your review</h2>
+            {!reviews.length && (
+              <p>
+                No pending patches.{' '}
+                <button type="button" onClick={() => go('new')}>
+                  Start a shift
+                </button>
+              </p>
+            )}
+            {reviews.map((s) => (
+              <button type="button" key={s.id} onClick={() => go(s.id)}>
+                <span>
+                  <strong>{d.meta[s.id].name || label(s)}</strong>
+                  <small>
+                    {s.source} · {localTime(Date.parse(s.createdAt))} ·{' '}
+                    {s.state === 'held' ? 'On hold' : 'Ready for review'}
+                  </small>
+                </span>
+                <ArrowUpRight />
+              </button>
+            ))}
+          </section>
+        </div>
+        <div className="day-side">
+          <section>
+            <h2>Focus plan</h2>
+            {plan.result && (
+              <>
+                <small>{localTime(plan.finished!)} IST · Omega</small>
+                <p>{plan.result}</p>
+              </>
+            )}
+            {plan.error && <p className="routine-error">{plan.error}</p>}
+            <p>
+              {view.model
+                ? 'Omega sends task and review counts to Gemini. Titles, notes and messages stay local.'
+                : 'Set GEMINI_API_KEY to enable planning. Reminders work locally.'}
+            </p>
+            {view.model && (
+              <button
+                type="button"
+                className="outlined"
+                onClick={() => submit({ action: 'routine', job: 'plan', op: 'run' })}
+                disabled={busy || !!(plan.lease && plan.lease.until > Date.now())}
+              >
+                {busy ? 'Working…' : plan.result ? 'Replan my day' : 'Plan my day'}
+              </button>
+            )}
+          </section>
+          <section>
+            <h2>Next routine</h2>
+            <p>
+              {next
+                ? names[next[0] as keyof typeof names] + ' · ' + localTime(next[1].next) + ' IST'
+                : 'All routines are paused.'}
+            </p>
+            {view.jobs.brief.result && <p>{view.jobs.brief.result}</p>}
+            <button type="button" className="text" onClick={() => go('routines')}>
+              Manage routines <ArrowUpRight />
+            </button>
+          </section>
+          <Activity view={view} />
+        </div>
+      </div>
+    </>
+  );
+}
+export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path: string) => void }) {
+  const [view, set] = useState<AgendaView>();
+  const [busy, working] = useState(false);
+  const [error, fail] = useState('');
+  const [locked, lock] = useState(false);
+  const active = useRef(false);
+  const version = useRef(0);
+  async function submit(body: object, reading = false) {
+    if (active.current) return false;
+    const request = ++version.current;
+    if (!reading) {
+      active.current = true;
+      working(true);
+      fail('');
+    }
+    try {
+      const response = await fetch('/api/agenda', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await response.json();
+      if (request !== version.current) return false;
+      if (response.status === 401 || data.locked) {
+        set(undefined);
+        lock(true);
+        if (!reading && !data.locked) fail(data.error);
+        return false;
+      }
+      if (!response.ok) throw Error(data.error || 'Could not update the agenda.');
+      if (data.url) {
+        location.assign(data.url);
+        return true;
+      }
+      if (reading) fail((prev) => (prev.startsWith('Cannot reach') ? '' : prev));
+      set(data);
+      lock(false);
+      return true;
+    } catch (e) {
+      if (request === version.current)
+        fail(
+          e instanceof Error && !(e instanceof TypeError)
+            ? e.message
+            : 'Cannot reach the agent. Retry when the service is running.',
+        );
+      return false;
+    } finally {
+      if (!reading) {
+        working(false);
+        active.current = false;
+      }
+    }
+  }
+  useEffect(() => {
+    const read = () => {
+      if (!document.hidden) void submit({ action: 'read' }, true);
+    };
+    void submit({ action: 'read' }, true);
+    const timer = setInterval(read, 10000);
+    document.addEventListener('visibilitychange', read);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', read);
+      version.current++;
+    };
+  }, []);
+  const sources = page.startsWith('connections');
+  const online = view && Date.now() - view.beat < 40000 && !error.startsWith('Cannot reach');
+  return (
+    <div className="daybook">
+      <div className="day-heading">
+        <div className="day-tabs">
+          {Object.entries({ today: 'Today', routines: 'Routines', connections: 'Connections' }).map(
+            ([path, name]) => (
+              <button
+                type="button"
+                key={path}
+                aria-pressed={page === path || (sources && path === 'connections')}
+                onClick={() => go(path)}
+              >
+                {name}
+              </button>
+            ),
+          )}
+        </div>
+        {view && (
+          <button
+            type="button"
+            disabled={busy}
+            className="day-live"
+            onClick={() => submit({ action: 'read' })}
+          >
+            {online ? <i className="dot" /> : <CloudOff />}
+            {online ? 'Worker active' : 'Check worker'}
+            <RefreshCw />
+          </button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="alert">
+          {error}
+        </p>
+      )}
+      {locked ? (
+        <Unlock busy={busy} submit={submit} />
+      ) : !view ? (
+        error ? (
+          <button type="button" className="outlined" onClick={() => submit({ action: 'read' })}>
+            Retry
+          </button>
+        ) : (
+          <p role="status">Opening agenda…</p>
+        )
+      ) : sources ? (
+        <section className="day-narrow">
+          <h1>Connections</h1>
+          {page === 'connections/failed' && (
+            <p role="alert">Google sign-in didn’t finish. Check the account and try again.</p>
+          )}
+          <InboxSources {...{ view, busy, submit }} />
+        </section>
+      ) : page === 'routines' ? (
+        <section className="day-narrow">
+          <h1>Routines</h1>
+          <p>
+            The worker checks for due work every ten seconds while this computer is awake. You can close the
+            browser.
+          </p>
+          <Routines {...{ view, busy, submit }} />
+          <Activity view={view} />
+        </section>
+      ) : (
+        <Today {...{ d, view, busy, submit, go }} />
+      )}
+    </div>
+  );
+}

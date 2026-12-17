@@ -1,0 +1,427 @@
+aside {
+  overflow-y: auto;
+}
+aside .history {
+  min-height: 72px;
+}
+.daybook {
+  max-width: 1150px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.daybook select:focus-visible {
+  outline: 3px solid #839eff;
+  outline-offset: 2px;
+}
+.day-heading,
+.day-tabs,
+.day-row,
+.day-meta,
+.task-row,
+.task-quick-row,
+.routine-meta,
+.routine-actions,
+.day-filters,
+.daybook .pairing strong,
+.routine-header strong,
+.routine-header,
+.day-empty,
+.day-cover span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.day-heading,
+.routine-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.day-heading {
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+}
+.day-tabs {
+  gap: 14px;
+}
+.day-tabs button {
+  border-radius: 0;
+  padding: 8px 2px 13px;
+  font-weight: 600;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.day-tabs button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.day-live {
+  font-size: 12px;
+  gap: 10px;
+  padding-bottom: 13px;
+}
+.day-cover {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  background: #152855;
+  color: white;
+  border-radius: 15px;
+}
+.day-cover .dawn {
+  width: 51%;
+}
+.day-cover > div {
+  width: 65%;
+  padding: 26px 30px;
+}
+.day-cover span {
+  color: #ffdfc5;
+  font-size: 13px;
+  font-weight: 540;
+}
+.day-cover h1 {
+  margin: 10px 0 8px;
+  font-size: clamp(23px, 2vw, 32px);
+  text-wrap: balance;
+}
+.day-cover p {
+  color: #dce5fc;
+  font-size: 13px;
+}
+.day-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 29%);
+  gap: clamp(22px, 3vw, 48px);
+  margin-top: 28px;
+}
+.daybook h2 {
+  font-size: 18px;
+}
+.daybook p {
+  line-height: 1.6;
+}
+.day-side {
+  border-left: 1px solid var(--line);
+  padding-left: clamp(20px, 2.3vw, 34px);
+  color: #516079;
+  font-size: 13px;
+}
+.day-side > section + section {
+  border-top: 1px solid var(--line);
+  padding-top: 21px;
+  margin-top: 22px;
+}
+.day-side h2 {
+  font-size: 16px;
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+.day-side p {
+  margin: 5px 0 12px;
+}
+.day-side .text {
+  padding: 3px 0;
+}
+.day-log > div {
+  padding: 8px 0 0;
+}
+.day-log p {
+  font-size: 13px;
+}
+.day-side .day-log small {
+  font-size: 11px;
+}
+.daybook .task-form,
+.day-import {
+  margin: 12px 0 20px;
+  padding: 14px;
+  border: 1px solid #d6deeb;
+  border-radius: 12px;
+  box-shadow: 0 2px 6px #12347108;
+}
+.daybook .task-form:focus-within {
+  border-color: #8cacf6;
+  box-shadow: 0 2px 8px #253c820f;
+}
+.task-row {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.task-row input {
+  border: none;
+  padding: 7px;
+  min-width: 120px;
+  flex: 1;
+}
+.task-row input:focus-visible {
+  outline: none;
+}
+.task-quick-row {
+  margin-top: 8px;
+  gap: 4px;
+}
+.task-quick-btn {
+  font-size: 12px;
+  border: 1px solid var(--line);
+  padding: 5px 9px;
+}
+.daybook .task-details {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  padding: 14px 5px 0;
+}
+.daybook label {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+  color: #435374;
+}
+.daybook label input,
+.daybook label select,
+.daybook label textarea {
+  display: block;
+  margin-top: 5px;
+  font-weight: 420;
+}
+.daybook label input[type='checkbox'] {
+  width: 16px;
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 4px;
+}
+.task-field:has(textarea) {
+  grid-column: 1/-1;
+  grid-row: 2;
+}
+.daybook .task-note-input {
+  min-height: 80px;
+}
+.daybook .task-form p,
+.daybook .routine-error,
+.day-meta .past {
+  color: #ab4326;
+}
+.day-import small {
+  display: block;
+  margin: 9px 0;
+}
+.day-filters,
+.day-meta,
+.routine-actions,
+.routine-meta {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.day-filters {
+  margin-bottom: 12px;
+}
+.day-filters button {
+  font-size: 12px;
+}
+.day-filters [aria-pressed='true'] {
+  background: #eaf0ff;
+}
+.daybook ul {
+  list-style: none;
+  padding: 0;
+}
+.day-check {
+  padding: 7px 3px;
+}
+.daybook .day-check svg:not(.dawn) {
+  width: 19px;
+  height: 19px;
+}
+.day-empty {
+  font-size: 13px;
+  padding: 20px 6px;
+  color: #586a84;
+  border-block: 1px solid var(--line);
+}
+.day-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.day-row {
+  align-items: flex-start;
+  gap: 6px;
+}
+.day-what {
+  flex: 1;
+  min-width: 0;
+}
+.day-what button {
+  text-align: left;
+  padding: 6px 2px;
+  font-size: 14px;
+  color: var(--ink);
+  line-height: 1.5;
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.day-what .done {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.day-what p {
+  font-size: 13px;
+  color: #53617c;
+  white-space: pre-wrap;
+}
+.day-star[aria-pressed='true'] svg {
+  color: #995b0c;
+  fill: #ffdc76;
+}
+.day-meta {
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.day-reviews {
+  margin-top: 30px;
+}
+.day-reviews h2 {
+  margin-bottom: 12px;
+}
+.day-reviews > button {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  padding: 13px 4px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--ink);
+}
+.day-reviews span {
+  display: grid;
+  gap: 6px;
+}
+.day-reviews small {
+  font-weight: 440;
+  line-height: 1.5;
+}
+.day-narrow {
+  max-width: 800px;
+}
+.day-narrow h1 {
+  margin-bottom: 12px;
+}
+.day-narrow > p,
+.day-routine p,
+.day-routine .routine-desc,
+.pairing p {
+  color: #4a5972;
+  margin: 8px 0 13px;
+  max-width: 70ch;
+}
+.day-routine {
+  padding: 23px 0;
+  border-bottom: 1px solid var(--line);
+}
+.day-routine .routine-header strong {
+  font-size: 16px;
+}
+.day-routine .routine-desc {
+  width: 100%;
+  margin: 0 0 6px;
+}
+.routine-actions,
+.routine-meta {
+  margin-top: 11px;
+}
+.routine-meta {
+  font-size: 12px;
+  color: #505f77;
+  gap: 14px;
+}
+.daybook .source-form,
+.daybook .pairing {
+  max-width: 600px;
+  margin: 16px 0;
+  padding: 18px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.source-form label,
+.pairing input {
+  margin-bottom: 12px;
+}
+.daybook .alert {
+  margin: 12px 0;
+}
+@media (max-width: 800px) {
+  .day-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .day-side {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 18px 0;
+  }
+  .day-cover > div {
+    width: 86%;
+    padding: 20px;
+  }
+  .day-cover .dawn {
+    width: 60%;
+    mask-image: linear-gradient(to right, transparent, #000 70%);
+  }
+}
+@media (max-width: 530px) {
+  .day-heading {
+    gap: 5px;
+    margin-bottom: 15px;
+  }
+  .day-tabs {
+    gap: 10px;
+  }
+  .day-tabs button {
+    font-size: 13px;
+    padding-bottom: 9px;
+  }
+  .day-live {
+    padding: 4px 0 9px 5px;
+  }
+  .day-cover > div {
+    width: 100%;
+    padding: 19px 15px;
+  }
+  .day-cover .dawn {
+    opacity: 0.42;
+    width: 100%;
+  }
+  .day-cover h1 {
+    text-wrap: wrap;
+  }
+  .day-cover p {
+    font-size: 12px;
+  }
+  .daybook .task-details {
+    display: block;
+  }
+  .task-field + .task-field {
+    margin-top: 12px;
+  }
+  .task-row input {
+    flex-basis: 100%;
+  }
+  .day-filters {
+    gap: 2px;
+  }
+  .day-filters button {
+    padding: 7px;
+  }
+  .day-row {
+    gap: 2px;
+  }
+  .day-row button {
+    min-height: 36px;
+  }
+  .task-quick-row {
+    flex-wrap: wrap;
+  }
+  .day-meta {
+    gap: 4px;
+  }
+}

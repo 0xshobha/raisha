@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Plus,
   MoonStar,
+  CalendarDays,
   Search,
   Pin,
   Sunrise,
@@ -23,6 +24,7 @@ import {
   X,
   Activity,
 } from 'lucide-react';
+import { Daybook } from './Daybook.tsx';
 import { Composer } from './Composer.tsx';
 import { label, report } from './evidence.ts';
 import Brief from './Brief.tsx';
@@ -137,11 +139,14 @@ function Setup({ d }: { d: Workspace }) {
             <span>{value}</span>
           </div>
         ))}
+        <button type="button" className="outlined" onClick={() => go('connections')}>
+          Open inbox connections
+        </button>
         <details>
           <summary>Read the current contract</summary>
           <pre>{d.contract || d.error}</pre>
         </details>
-        <p>Telegram and Slack are opt-in CLI deliveries. The web app never sends a message.</p>
+        <p>Inbox connections are read-only. Sending a briefing requires a separate CLI command.</p>
       </div>
     </section>
   );
@@ -184,8 +189,7 @@ function App() {
       if (request.current !== n) return;
       set(data);
       fail('');
-      if (!getPage())
-        location.replace('#' + (data.shifts.find((x) => !data.meta[x.id].archived)?.id || 'new'));
+      if (!getPage()) location.replace('#today');
     } catch {
       if (n === request.current) fail('Cannot reach the local worker. Check the server and retry.');
     }
@@ -240,6 +244,13 @@ function App() {
     const timer = setTimeout(() => say(''), 3200);
     return () => clearTimeout(timer);
   }, [notice]);
+  useEffect(() => {
+    document.title =
+      'Raisha · ' +
+      (({ today: 'Today', connections: 'Connections', routines: 'Routines' } as Record<string, string>)[
+        page
+      ] || 'Release review');
+  }, [page]);
   const shift = d?.shifts.find((s) => s.id === page);
   async function update(action: string, body: object = {}, message = '') {
     if (busy || (action && !shift)) return false;
@@ -292,6 +303,7 @@ function App() {
   );
   const live = d.audits.find((a) => a.status === 'running');
   const create = page === 'new' || page.startsWith('new/');
+  const personal = ['today', 'routines', 'connections', 'connections/failed'].includes(page);
   const parent = page.startsWith('new/') ? d.shifts.find((s) => s.id === page.split('/')[1]) : undefined;
   const meta = (body: object, message: string) => update('meta', body, message);
   return (
@@ -337,6 +349,10 @@ function App() {
           )}
         </div>
         <nav>
+          <button type="button" onClick={() => go('today')} className={personal ? 'on' : ''}>
+            <CalendarDays />
+            Personal agenda
+          </button>
           {(
             [
               ['Inbox', Inbox],
@@ -347,7 +363,7 @@ function App() {
           ).map(([f, Icon]) => (
             <button
               key={f}
-              className={filter === f && page !== 'audit' ? 'on' : ''}
+              className={filter === f && !personal && page !== 'audit' && page !== 'setup' ? 'on' : ''}
               onClick={() => {
                 select(f);
                 search('');
@@ -421,16 +437,22 @@ function App() {
           </button>
           <span className="smallBrand">Raisha</span>
           <span className="crumb">
-            Shifts <ChevronRight />
+            {personal ? 'Personal' : 'Shifts'} <ChevronRight />
           </span>
           <strong>
-            {create
-              ? 'New shift'
-              : page === 'audit'
-                ? 'Overnight audit'
-                : page === 'setup'
-                  ? 'Workspace'
-                  : (shift?.source ?? 'Review')}
+            {personal
+              ? page === 'today'
+                ? 'Agenda'
+                : page === 'routines'
+                  ? 'Routines'
+                  : 'Connections'
+              : create
+                ? 'New shift'
+                : page === 'audit'
+                  ? 'Overnight audit'
+                  : page === 'setup'
+                    ? 'Workspace'
+                    : (shift?.source ?? 'Review')}
           </strong>
           <div className="spacer" />
           {shift && m && (
@@ -475,9 +497,11 @@ function App() {
               </button>
             </>
           )}
-          <button title="Refresh" aria-label="Refresh" onClick={() => refresh()}>
-            <RefreshCw />
-          </button>
+          {!personal && (
+            <button title="Refresh" aria-label="Refresh" onClick={() => refresh()}>
+              <RefreshCw />
+            </button>
+          )}
         </header>
         {error && (
           <div className="alert" role="alert">
@@ -492,7 +516,9 @@ function App() {
           </div>
         )}
         <main>
-          {create ? (
+          {personal ? (
+            <Daybook page={page} d={d} go={go} />
+          ) : create ? (
             <section className="page">
               <h1>{parent ? 'Follow-up shift' : 'New shift'}</h1>
               <Composer key={page} data={d} parent={parent} start={(v) => update('', v)} busy={busy} />
