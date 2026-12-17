@@ -207,3 +207,42 @@ test('DM reminders and versioned actions survive a restart without crossing acco
   assert.match(await send('Remind me in 31 days to review'), /without a deadline/);
   assert.equal(task().due, null);
 });
+
+test('a stopped worker reports an uncertain reply on restart and never resends the saved message', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'reply-restart-'));
+  const vault = new Connections(join(dir, 'vault'));
+  vault.connect('telegram', tg, '');
+  const make = () => new Agenda(dir, vault, undefined, () => 12000);
+  let a = make();
+  t.after(() => {
+    a.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let page: { id: string; text: string; sent: number }[] = [];
+  vault.poll = async () => ({ items: page, bound: 'telegram', cursor: '1' });
+  const read = () => a.apply({ action: 'routine', job: 'telegram', op: 'run' });
+  await read();
+  await a.apply({ action: 'replies', feed: 'telegram', enable: true });
+  page = [{ id: 'new', text: 'Review footage', sent: 13000 }];
+  const started = Promise.withResolvers<void>();
+  const delivery = Promise.withResolvers<void>();
+  let calls = 0;
+  vault.reply = async () => {
+    calls++;
+    started.resolve();
+    await delivery.promise;
+  };
+  const previous = read();
+  await started.promise;
+  assert.match(a.view().jobs.telegram.replyStatus!, /pending/);
+  a.close();
+  a = make();
+  delivery.resolve();
+  await previous;
+  const recovered = a.view().jobs.telegram;
+  assert.match(recovered.replyStatus!, /unconfirmed/);
+  assert.equal(recovered.replyId, undefined);
+  await read();
+  assert.equal(a.view().tasks.length, 1);
+  assert.equal(calls, 1);
+});

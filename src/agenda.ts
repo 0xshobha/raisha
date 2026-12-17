@@ -28,6 +28,7 @@ import { measure } from './probe.ts';
 
 const minute = 60000;
 const leaseLength = 3 * minute;
+const unconfirmed = 'Reply unconfirmed. Check your DM. No automatic resend.';
 const kinds = ['brief', 'plan', 'check', ...feeds] as const;
 const input = {
   title: z.string().trim().min(1).max(280),
@@ -273,6 +274,13 @@ export class Agenda {
   }
   view(paired = false): AgendaView {
     const { tasks, history, jobs, alertChat, verifiedChat } = this.state();
+    // The durable intent survives a crash. Only the dispatching worker can report live progress.
+    for (const feed of feeds) {
+      const job = jobs[feed];
+      if (!job.replyId) continue;
+      job.replyStatus = this.active.has(job.replyId) ? 'Reply pending confirmation' : unconfirmed;
+      delete job.replyId;
+    }
     const latest = this.db
       .prepare(
         'SELECT at,count(*) AS count,receipt FROM alerts WHERE batch=(SELECT batch FROM alerts ORDER BY rowid DESC LIMIT 1) GROUP BY batch,at,receipt',
@@ -529,7 +537,7 @@ export class Agenda {
     const reply = chat?.summary(at, count);
     if (reply) {
       j.replyId = id;
-      j.replyStatus = 'Reply pending confirmation';
+      j.replyStatus = unconfirmed;
     }
     if (kind === 'telegram') {
       if (s.verifiedChat !== bound) {
@@ -545,7 +553,7 @@ export class Agenda {
   }
   private async respond(feed: Bot, bound: string, id: string, reply: Reply) {
     const current = () => !this.stopped && this.state().jobs[feed].replyId === id;
-    let status = 'Reply unconfirmed. Check your DM. No automatic resend.';
+    let status = unconfirmed;
     try {
       const audio = reply.voice ? await synthesize(this.dir, reply.speech) : undefined;
       await this.vault.reply(feed, bound, reply.text, audio, current);
