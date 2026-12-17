@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { lock, load, folder, atomic, record } from './store.ts';
-import { voice } from './voice.ts';
+import { assertBriefable, voice } from './voice.ts';
 import { briefing } from './briefing.ts';
 
 export async function deliver(
@@ -12,16 +12,18 @@ export async function deliver(
   const release = lock(id);
   try {
     const s = load(id);
-    if (!s || !s.review || !s.decision || !['held', 'review'].includes(s.state)) {
+    if (!s || s.id !== id) {
       throw new Error('Invalid state for delivery');
     }
 
+    assertBriefable(s);
+    const textBriefing = briefing(s);
     const receiptFolder = folder(id);
     const receiptPath = `${receiptFolder}/${channel}.json`;
 
     const recipient = channel === 'slack' ? process.env.SLACK_CHANNEL_ID : process.env.TELEGRAM_CHAT_ID;
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify([channel, recipient, briefing(s)]))
+      .update(JSON.stringify([channel, recipient, textBriefing]))
       .digest('hex');
     if (existsSync(receiptPath)) {
       const existingReceipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
@@ -32,8 +34,6 @@ export async function deliver(
       }
       throw new Error('Previous delivery uncertain; manual reconciliation required');
     }
-
-    const textBriefing = briefing(s);
 
     if (channel === 'telegram') {
       const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -47,6 +47,7 @@ export async function deliver(
       }
 
       const audioBuffer = await voice(s);
+      assertBriefable(s);
       const audioBlob = new Blob([new Uint8Array(audioBuffer)], { type: 'audio/ogg' });
 
       const form = new FormData();
@@ -73,12 +74,15 @@ export async function deliver(
 
       const data = await response.json();
       if (
-        !data.ok ||
+        data.ok !== true ||
         !data.result ||
         !Number.isSafeInteger(data.result.message_id) ||
         data.result.message_id < 1 ||
         !data.result.chat ||
-        data.result.chat.id !== chatId
+        data.result.chat.id !== chatId ||
+        data.result.chat.type !== 'private' ||
+        typeof data.result.voice?.file_id !== 'string' ||
+        !data.result.voice.file_id.trim()
       ) {
         throw new Error('Telegram response validation failed');
       }
@@ -129,7 +133,7 @@ export async function deliver(
 
       const data = await response.json();
       if (
-        !data.ok ||
+        data.ok !== true ||
         typeof data.ts !== 'string' ||
         !/^\d+\.\d+$/.test(data.ts) ||
         data.channel !== channelId

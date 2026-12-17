@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { folder, save } from '../src/store.ts';
 import { create } from '../src/assignment.ts';
 import { deliver } from '../src/delivery.ts';
+import { answer, report } from '../src/evidence.ts';
 import { briefing } from '../src/briefing.ts';
 import { matchesCandidate, verifyCandidate } from '../src/candidate.ts';
 import { patchDiff } from '../src/repair.ts';
@@ -99,7 +100,14 @@ test('accepts only a direct child with exactly the reviewed change and test', as
   s.after = measure(dir);
   s.regression = regression(base, dir);
   s.revision = 'b'.repeat(40);
+  s.owner = 'discard';
   const copy = reviewCopy(s);
+  assert.equal(copy.owner, 'discard');
+  assert.match(briefing(copy), /set the proposal aside/);
+  assert.doesNotMatch(briefing(copy), /Keep the patch|owner can review/);
+  assert.match(report(copy), /set the proposal aside/);
+  assert.match(answer(copy, 'Was it merged?').message, /did not merge/);
+  assert.match(briefing({ ...copy, owner: 'keep' }), /for local review/);
   assert.equal(copy.hash, s.hash);
   assert.deepEqual(copy.after, s.after);
   assert.doesNotMatch(JSON.stringify(copy), /Private request|Untrusted model|\/work\/|\/home\//);
@@ -148,4 +156,54 @@ test('accepts only a direct child with exactly the reviewed change and test', as
   assert.equal(checked.state, 'held');
   assert.equal(checked.invalid, true);
   assert.equal(checked.candidateGate, undefined);
+});
+
+test('changed snapshots and unresolved edits stop delivery before any send or receipt', async () => {
+  let calls = 0;
+  const send: typeof fetch = async () => {
+    calls++;
+    throw new Error('unexpected send');
+  };
+  for (const fault of ['original', 'invalid', 'intent', 'correction']) {
+    const s = held();
+    if (fault === 'original') writeFileSync(join(folder(s.id), 'original', s.source), 'changed');
+    if (fault === 'invalid') s.invalid = true;
+    if (fault === 'intent') s.intent = true;
+    if (fault === 'correction')
+      s.correction = { state: 'requested', firstHash: 'a'.repeat(64), misses: 1, red: true, green: false };
+    save(s);
+    for (const channel of ['slack', 'telegram'] as const) {
+      await assert.rejects(deliver(s.id, channel, send), /No completed briefing/);
+      assert.ok(!readdirSync(folder(s.id)).includes(channel + '.json'));
+    }
+  }
+  assert.equal(calls, 0);
+});
+
+test('Telegram only confirms private voice receipts and never repeats an uncertain upload', async () => {
+  process.env.TELEGRAM_BOT_TOKEN = 'test-only';
+  process.env.TELEGRAM_CHAT_ID = '123';
+  for (const type of ['private', 'group', 'missing']) {
+    const s = held();
+    let calls = 0;
+    const send: typeof fetch = async () => {
+      calls++;
+      return Response.json({
+        ok: true,
+        result: {
+          message_id: 9,
+          chat: { id: 123, type: type === 'group' ? 'group' : 'private' },
+          voice: type === 'missing' ? undefined : { file_id: 'audio' },
+        },
+      });
+    };
+    if (type === 'private') {
+      assert.equal(await deliver(s.id, 'telegram', send), '9');
+      assert.equal(await deliver(s.id, 'telegram', send), '9');
+    } else {
+      await assert.rejects(deliver(s.id, 'telegram', send), /validation/);
+      await assert.rejects(deliver(s.id, 'telegram', send), /uncertain/);
+    }
+    assert.equal(calls, 1);
+  }
 });

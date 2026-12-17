@@ -1,3 +1,4 @@
+import { ownerDecision } from './briefing.ts';
 import type { Shift } from './store.ts';
 
 export function answer(
@@ -8,6 +9,11 @@ export function answer(
 
   if (s.invalid)
     return { message: 'Evidence changed after the checks. Start a new review.', tab: 'activity' };
+  if (/owner|merge|discard|set aside|kept|approved/.test(query))
+    return {
+      message: ownerDecision(s) || 'No owner decision is recorded. Raisha did not merge anything.',
+      tab: 'overview',
+    };
   if (/legacy|scope|permit|allowed/.test(query))
     return {
       message:
@@ -16,12 +22,13 @@ export function answer(
           : `This ${s.mode} shift is limited to ${s.source}.`,
       tab: 'overview',
     };
-  if (/replay|crash|restart|resume|recover|repeat/.test(query)) {
+  if (/replay|crash|restart|resume|recover|repeat|correction/.test(query)) {
     const resumes = s.events.filter((e) => e.step === 'resume').length,
       patches = s.events.filter((e) => e.step === 'patch').length;
+    const corrections = s.events.filter((e) => e.step === 'correction-intent').length;
     const intents = s.events.filter((e) => e.step === 'intent').length;
     return {
-      message: `The worker resumed ${resumes} ${resumes === 1 ? 'time' : 'times'}. It made ${intents} repair ${intents === 1 ? 'request' : 'requests'} and saved ${patches} ${patches === 1 ? 'patch' : 'patches'}.`,
+      message: `The worker resumed ${resumes} ${resumes === 1 ? 'time' : 'times'}. It recorded ${intents} repair ${intents === 1 ? 'intent' : 'intents'} and ${corrections} correction ${corrections === 1 ? 'intent' : 'intents'}. It saved ${patches} ${patches === 1 ? 'patch' : 'patches'}.`,
       tab: 'activity',
     };
   }
@@ -91,6 +98,8 @@ export function report(s: Shift): string {
 - Regression · ${s.regression?.red && s.regression.green ? 'failed before and passed after' : 'unconfirmed'}
 
 ## Decision
+${ownerDecision(s) || 'No owner decision recorded.'}
+
 ${s.decision || s.gate?.reason || 'No specific decision recorded.'}
 
 ## Measured Cases (Before)

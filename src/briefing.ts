@@ -1,5 +1,11 @@
 import type { Shift } from './store.ts';
 
+export function ownerDecision(s: Shift) {
+  if (s.owner === 'keep') return 'The owner kept the proposal for local review. Raisha did not merge it.';
+  if (s.owner === 'discard') return 'The owner set the proposal aside. Raisha did not merge it.';
+  return '';
+}
+
 // The spoken report is derived only from recorded measurements and gate results.
 export function briefing(s: Shift): string {
   const before = s.baseline ?? [];
@@ -8,7 +14,7 @@ export function briefing(s: Shift): string {
   const passed = readings.filter((r) => r.actual === r.expected).length;
   const example = missed.find((r) => s.sample !== false && r.input === 1800) ?? missed[0];
   const actual = example && s.after?.find((r) => r.input === example.input)?.actual;
-  const parts = [s.decision];
+  const parts = [ownerDecision(s), s.decision];
   if (s.correction?.state === 'checked') {
     parts.push('The first proposal failed local checks. Tirion made one correction.');
   }
@@ -26,11 +32,12 @@ export function briefing(s: Shift): string {
     parts.push('The legacy client was left alone because its unit is undocumented.');
   if (s.correction?.state === 'requested') parts.push('No further repair will run automatically.');
   else if (
+    s.owner !== 'discard' &&
     s.patch &&
     (!s.regression?.red || !s.regression.green || !s.after?.length || passed !== readings.length)
   )
     parts.push('Local checks are incomplete or failing. Keep the patch on hold.');
-  else if (s.patch)
+  else if (s.owner !== 'discard' && s.patch)
     parts.push(
       s.candidateGate?.state === 'passed'
         ? 'The owner can review this commit.'

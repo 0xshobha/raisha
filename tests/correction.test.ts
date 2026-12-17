@@ -13,7 +13,7 @@ import { intact } from '../src/integrity.ts';
 import { work } from '../src/engine.ts';
 import { briefing } from '../src/briefing.ts';
 import { reviewCopy } from '../src/replay.ts';
-import { report } from '../src/evidence.ts';
+import { answer, report } from '../src/evidence.ts';
 
 const home = mkdtempSync(join(tmpdir(), 'correct-once-'));
 process.env.RAISHA_HOME = home;
@@ -34,6 +34,7 @@ function attempt(enabled = true, round = 'floor', testText = regression) {
   s.hash = createHash('sha256').update(s.patch).digest('hex');
   s.state = 'running';
   s.intent = true;
+  record(s, 'intent', 'Repair authorized');
   s.baseline = measure(base);
   record(s, 'patch', s.hash);
   return s;
@@ -66,6 +67,10 @@ test('one correction preserves the first patch and proven regression, then survi
   assert.ok(resumed.regression?.red && resumed.regression.green);
   assert.equal(resumed.after?.filter((r) => r.actual === r.expected).length, 7);
   assert.ok(intact(resumed));
+  assert.match(
+    answer(resumed, 'What happened during correction?').message,
+    /1 repair intent and 1 correction intent. It saved 2 patches/,
+  );
   assert.match(briefing(resumed), /one correction/);
   assert.ok(report(resumed).includes(first!));
   await checkProposal(resumed, undefined, async () => assert.fail('Duplicate call'));

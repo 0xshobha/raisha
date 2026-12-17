@@ -1,3 +1,4 @@
+import { unconfirmed } from './recovery.ts';
 import { intact } from './integrity.ts';
 import { answer } from './evidence.ts';
 import { briefing } from './briefing.ts';
@@ -9,9 +10,19 @@ import { folder, type Shift } from './store.ts';
 
 const cache = new Map<string, Buffer>();
 const pending = new Map<string, Promise<Buffer>>();
-export function voice(s: Shift, question?: string) {
-  if (s.invalid || !intact(s) || !s.review || !s.decision || !['held', 'review'].includes(s.state))
+export function assertBriefable(s: Shift) {
+  if (
+    unconfirmed(s) ||
+    s.invalid ||
+    !intact(s) ||
+    !s.review ||
+    !s.decision ||
+    !['held', 'review'].includes(s.state)
+  )
     throw new Error('No completed briefing');
+}
+export function voice(s: Shift, question?: string) {
+  assertBriefable(s);
   const text = (question ? answer(s, question).message : briefing(s)).slice(0, 1600);
   const key = s.id + text;
   const cached = cache.get(key);

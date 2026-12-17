@@ -8,11 +8,15 @@ interface ActivityProps {
 
 export function belongs(step: string, group: string) {
   if (group === 'agent')
-    return step.startsWith('workflow_') || ['assessment', 'patch', 'after'].includes(step);
+    return (
+      step.startsWith('workflow_') || ['assessment', 'patch', 'after', 'correction-checked'].includes(step)
+    );
   if (group === 'recovery')
     return ['restart', 'resume', 'retry', 'integrity', 'failed', 'cancelled'].includes(step);
   if (group === 'decisions')
-    return ['decision', 'owner', 'gate', 'candidate-gate', 'intent', 'scope'].includes(step);
+    return ['decision', 'owner', 'gate', 'candidate-gate', 'intent', 'correction-intent', 'scope'].includes(
+      step,
+    );
   return true;
 }
 const eventNames: Record<string, string> = {
@@ -22,7 +26,9 @@ const eventNames: Record<string, string> = {
   workflow_input: 'Assignment',
   workflow_final: 'Handoff',
   after: 'Regression checks',
-  intent: 'Repair requested',
+  intent: 'Repair intent recorded',
+  'correction-intent': 'Correction intent recorded',
+  'correction-checked': 'Correction checked',
   patch: 'Patch saved',
   start: 'Shift started',
   restart: 'Automatic local recovery',

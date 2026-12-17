@@ -33,6 +33,7 @@ export function reviewCopy(s: Shift): Shift {
   return {
     id: s.id,
     state: s.state,
+    owner: s.owner === 'keep' || s.owner === 'discard' ? s.owner : undefined,
     sample: true,
     source: s.source,
     digest: s.digest,
