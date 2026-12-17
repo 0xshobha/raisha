@@ -221,7 +221,9 @@ function App() {
   }
   useEffect(() => {
     function change() {
-      setPage(getPage());
+      const next = getPage();
+      setPage(next);
+      if (next === 'audit') void refresh();
       open(false);
       say('');
       fail('');
@@ -256,14 +258,16 @@ function App() {
   }, []);
   const fast = d?.shifts.some((s) => s.state === 'running' || s.state === 'queued');
   useEffect(() => {
-    const timer = setInterval(
-      () => {
-        if (!busy && !document.hidden) void refresh();
-      },
-      fast ? 1750 : 30000,
-    );
-    return () => clearInterval(timer);
-  }, [fast, busy]);
+    const read = () => {
+      if (!busy && !document.hidden) void refresh();
+    };
+    const timer = setInterval(read, fast ? 1750 : page === 'audit' ? 10000 : 30000);
+    document.addEventListener('visibilitychange', read);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', read);
+    };
+  }, [fast, busy, page]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => say(''), 3200);
