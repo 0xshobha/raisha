@@ -30,3 +30,12 @@ export function parsePair(name: string, text: string) {
     throw Error('Choose the pair file from your private vault.');
   return key;
 }
+
+export function parseDiscordChannel(text: string) {
+  const value = text.trim();
+  if (/^[1-9]\d{0,21}$/.test(value)) return value;
+  // A copied message link ends in the message ID. The channel ID follows @me.
+  return (
+    /^https:\/\/discord\.com\/channels\/@me\/([1-9]\d{0,21})(?:\/[1-9]\d{0,21})?\/?$/.exec(value)?.[1] ?? ''
+  );
+}

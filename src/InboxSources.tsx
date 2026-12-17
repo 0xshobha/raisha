@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Cloud, Mail, MessagesSquare, Send, Hash, KeyRound } from 'lucide-react';
-import { parseDesktop, parsePair } from './source-files.ts';
+import { parseDesktop, parseDiscordChannel, parsePair } from './source-files.ts';
 import { feeds, names, type SlackMatch, type Feed, type AgendaView } from './agenda-types.ts';
 
 type Submit = (
@@ -93,7 +93,7 @@ const setup = {
   discord: [
     'Discord Developer Portal',
     'https://discord.com/developers/applications',
-    'Use a bot that shares a server with you. Turn on Developer Mode, copy your user ID and open a DM with the bot. The last number in the DM link is the channel ID.',
+    'Use a bot that shares a server with you. Turn on Developer Mode to copy your user ID. Open a private chat with the bot and copy the chat address or a message link.',
   ],
   slack: [
     'Slack apps',
@@ -117,6 +117,41 @@ const guides = {
   slack:
     'Start with the latest 15 messages in your bot conversation. Later syncs catch up 15 at a time. It needs im:read and im:history.',
 };
+function DiscordChannel() {
+  const [text, setText] = useState('');
+  const channel = parseDiscordChannel(text);
+  const problem = 'Paste a private discord.com/channels/@me/ link or enter the numeric channel ID.';
+  const invalid = text.length > 0 && !channel;
+  return (
+    <>
+      <label>
+        Discord DM link or channel ID
+        <input
+          name="channel"
+          required
+          autoComplete="off"
+          spellCheck={false}
+          autoCapitalize="none"
+          value={text}
+          aria-invalid={invalid}
+          aria-describedby="discord-channel-note"
+          onChange={(e) => {
+            const value = e.currentTarget.value;
+            e.currentTarget.setCustomValidity(value && !parseDiscordChannel(value) ? problem : '');
+            setText(value);
+          }}
+        />
+      </label>
+      <p id="discord-channel-note" role="status" className={invalid ? 'routine-error' : undefined}>
+        {invalid
+          ? problem
+          : channel
+            ? 'Channel ID · ' + channel
+            : 'Raisha extracts the ID without opening the link.'}
+      </p>
+    </>
+  );
+}
 function Settings({
   feed,
   busy,
@@ -150,6 +185,7 @@ function Settings({
         const config: Record<string, FormDataEntryValue | boolean> = Object.fromEntries(
           new FormData(e.currentTarget),
         );
+        if (feed === 'discord') config.channel = parseDiscordChannel(String(config.channel));
         if (google) config.remember = Boolean(config.remember);
         fail('');
         if (google && config.file instanceof File) {
@@ -281,7 +317,8 @@ function Settings({
               {manual ? 'Use a private code' : 'Enter numeric ID instead'}
             </button>
           )}
-          {feed !== 'telegram' && (
+          {feed === 'discord' && <DiscordChannel />}
+          {feed === 'slack' && (
             <label>
               Direct message channel ID
               <input
