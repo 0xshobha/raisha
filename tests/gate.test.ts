@@ -20,9 +20,12 @@ test('invalid revision sha fails', async () => {
 test('wrong SHA in search result returns pending', async () => {
   const mockFetcher: typeof fetch = async (url) => {
     if (String(url).includes('/api/project_analyses/search')) {
-      return new Response(JSON.stringify({
-        analyses: [{ revision: wrongSha, key: 'analysis-123' }]
-      }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          analyses: [{ revision: wrongSha, key: 'analysis-123' }],
+        }),
+        { status: 200 },
+      );
     }
     return new Response('Not Found', { status: 404 });
   };
@@ -56,15 +59,21 @@ test('matching green (OK status) passes', async () => {
   const mockFetcher: typeof fetch = async (url) => {
     const sUrl = String(url);
     if (sUrl.includes('/api/project_analyses/search')) {
-      return new Response(JSON.stringify({
-        analyses: [{ revision: validSha, key: 'analysis-abc' }]
-      }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          analyses: [{ revision: validSha, key: 'analysis-abc' }],
+        }),
+        { status: 200 },
+      );
     }
     if (sUrl.includes('/api/qualitygates/project_status')) {
       assert.equal(new URL(sUrl).searchParams.get('analysisId'), 'analysis-abc');
-      return new Response(JSON.stringify({
-        projectStatus: { status: 'OK' }
-      }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          projectStatus: { status: 'OK' },
+        }),
+        { status: 200 },
+      );
     }
     return new Response('Not Found', { status: 404 });
   };
@@ -79,14 +88,20 @@ test('matching red (ERROR status) fails', async () => {
   const mockFetcher: typeof fetch = async (url) => {
     const sUrl = String(url);
     if (sUrl.includes('/api/project_analyses/search')) {
-      return new Response(JSON.stringify({
-        analyses: [{ revision: validSha, key: 'analysis-xyz' }]
-      }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          analyses: [{ revision: validSha, key: 'analysis-xyz' }],
+        }),
+        { status: 200 },
+      );
     }
     if (sUrl.includes('/api/qualitygates/project_status')) {
-      return new Response(JSON.stringify({
-        projectStatus: { status: 'ERROR' }
-      }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          projectStatus: { status: 'ERROR' },
+        }),
+        { status: 200 },
+      );
     }
     return new Response('Not Found', { status: 404 });
   };

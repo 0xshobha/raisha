@@ -56,7 +56,7 @@ export function sandbox(dir: string, args: string[]): { code: number | null; out
       killSignal: 'SIGKILL',
       maxBuffer: 80 * 1024,
       env: {},
-    }
+    },
   );
 
   if (result.error) {
@@ -82,7 +82,7 @@ export function measure(dir: string): Reading[] {
 
   const code = `import * as mod from './${config.source}';
 const fn = mod[${JSON.stringify(config.fn)}];
-const inputs = ${JSON.stringify(config.cases.map(c => c.input))};
+const inputs = ${JSON.stringify(config.cases.map((c) => c.input))};
 const results = inputs.map(input => fn(input));
 if (!Array.isArray(results) || results.length !== inputs.length || !results.every(r => typeof r === 'number' && Number.isFinite(r))) {
   throw new Error('Invalid output format');
@@ -123,7 +123,7 @@ export interface RegressionResult {
 export function regression(original: string, dir: string): RegressionResult {
   const temp = fs.mkdtempSync(resolve(tmpdir(), 'raisha-red-'));
   try {
-    fs.cpSync(original, temp, {recursive:true});
+    fs.cpSync(original, temp, { recursive: true });
     fs.copyFileSync(resolve(dir, 'regression.test.mjs'), resolve(temp, 'regression.test.mjs'));
     const test = ['--test', '--test-reporter=tap'];
     const red = sandbox(temp, [...test, 'regression.test.mjs']);
@@ -131,11 +131,15 @@ export function regression(original: string, dir: string): RegressionResult {
     const passes = Number(green.out.match(/^# pass (\d+)$/m)?.[1] ?? 0);
     return {
       red: red.code === 1 && red.out.includes('ERR_ASSERTION'),
-      green: green.code === 0 && passes >= 2 && /^# skipped 0$/m.test(green.out) && /^# todo 0$/m.test(green.out),
+      green:
+        green.code === 0 &&
+        passes >= 2 &&
+        /^# skipped 0$/m.test(green.out) &&
+        /^# todo 0$/m.test(green.out),
       before: red.out.trim(),
       after: green.out.trim(),
     };
   } finally {
-    fs.rmSync(temp, {recursive:true,force:true});
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 }

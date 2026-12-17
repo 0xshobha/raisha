@@ -2,7 +2,7 @@ export async function checkGate(
   project: string | undefined,
   revision: string,
   branch = 'main',
-  fetcher: typeof fetch = fetch
+  fetcher: typeof fetch = fetch,
 ): Promise<{ state: 'passed' | 'failed' | 'pending'; reason: string; url?: string; analysisId?: string }> {
   if (!project) {
     return { state: 'pending', reason: 'No SonarQube project connected' };
@@ -20,14 +20,19 @@ export async function checkGate(
     const searchRes = await fetcher(searchUrl, {
       signal: controller.signal,
       redirect: 'error',
-      headers: process.env.SONAR_TOKEN ? { Authorization: `Bearer ${process.env.SONAR_TOKEN}` } : undefined
+      headers: process.env.SONAR_TOKEN ? { Authorization: `Bearer ${process.env.SONAR_TOKEN}` } : undefined,
     });
 
     if (!searchRes.ok) {
-      return { state: 'pending', reason: `SonarCloud analysis search failed with status ${searchRes.status}` };
+      return {
+        state: 'pending',
+        reason: `SonarCloud analysis search failed with status ${searchRes.status}`,
+      };
     }
 
-    const searchData = (await searchRes.json()) as { analyses?: Array<{ revision?: string; key?: string; date?: string }> };
+    const searchData = (await searchRes.json()) as {
+      analyses?: Array<{ revision?: string; key?: string; date?: string }>;
+    };
     const analyses = searchData?.analyses;
     if (!analyses || !Array.isArray(analyses) || analyses.length === 0) {
       return { state: 'pending', reason: 'No analysis found for project and branch' };
@@ -47,14 +52,19 @@ export async function checkGate(
     const statusRes = await fetcher(statusUrl, {
       signal: controller.signal,
       redirect: 'error',
-      headers: process.env.SONAR_TOKEN ? { Authorization: `Bearer ${process.env.SONAR_TOKEN}` } : undefined
+      headers: process.env.SONAR_TOKEN ? { Authorization: `Bearer ${process.env.SONAR_TOKEN}` } : undefined,
     });
 
     if (!statusRes.ok) {
-      return { state: 'pending', reason: `SonarCloud quality gate status failed with status ${statusRes.status}` };
+      return {
+        state: 'pending',
+        reason: `SonarCloud quality gate status failed with status ${statusRes.status}`,
+      };
     }
 
-    const statusData = (await statusRes.json()) as { projectStatus?: { status?: string; conditions?: unknown[] } };
+    const statusData = (await statusRes.json()) as {
+      projectStatus?: { status?: string; conditions?: unknown[] };
+    };
     const pStatus = statusData?.projectStatus;
     if (!pStatus || typeof pStatus.status !== 'string') {
       return { state: 'failed', reason: 'Invalid quality gate status response' };
@@ -66,9 +76,19 @@ export async function checkGate(
     if (statusUpper === 'OK') {
       return { state: 'passed', reason: 'Quality gate passed', url: dashboardUrl, analysisId };
     } else if (statusUpper === 'ERROR' || statusUpper === 'WARN' || statusUpper === 'FAILED') {
-      return { state: 'failed', reason: `Quality gate status: ${pStatus.status}`, url: dashboardUrl, analysisId };
+      return {
+        state: 'failed',
+        reason: `Quality gate status: ${pStatus.status}`,
+        url: dashboardUrl,
+        analysisId,
+      };
     } else {
-      return { state: 'pending', reason: `Quality gate status pending or unknown: ${pStatus.status}`, url: dashboardUrl, analysisId };
+      return {
+        state: 'pending',
+        reason: `Quality gate status pending or unknown: ${pStatus.status}`,
+        url: dashboardUrl,
+        analysisId,
+      };
     }
   } catch (err: unknown) {
     if (err instanceof Error && err.name === 'AbortError') {

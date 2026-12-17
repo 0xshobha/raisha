@@ -49,8 +49,7 @@ export async function runCrew(opts: {
     name: 'check',
     description: 'perform bounded checks',
     inputSchema: { assessment: 'string' },
-    execute: async ({ assessment }: { assessment: string }) =>
-      opts.execute(String(assessment)),
+    execute: async ({ assessment }: { assessment: string }) => opts.execute(String(assessment)),
   });
 
   const app = createOmega({
@@ -69,8 +68,7 @@ export async function runCrew(opts: {
         arguments: { assessment: '{{nodes.inspect.content}}' },
       }),
       agentStep('review', reviewer, {
-        input:
-          'Assessment {{nodes.inspect.content}}. Results {{nodes.verify.content}}',
+        input: 'Assessment {{nodes.inspect.content}}. Results {{nodes.verify.content}}',
       }),
       outputStep('final', { inputFrom: 'nodes.review.content' }),
     ],
@@ -92,12 +90,15 @@ export async function runCrew(opts: {
     },
   });
 
-  const run = {sessionId: opts.id, input: opts.checkpoint?.state.input ?? {question: opts.question, evidence: opts.evidence}};
+  const run = {
+    sessionId: opts.id,
+    input: opts.checkpoint?.state.input ?? { question: opts.question, evidence: opts.evidence },
+  };
   const result = opts.checkpoint
-    ? await runner.resume(plan.workflow, run, {checkpoint: opts.checkpoint})
+    ? await runner.resume(plan.workflow, run, { checkpoint: opts.checkpoint })
     : await runner.run(plan.workflow, run);
   if (result.status !== 'succeeded') {
-    const reason = result.steps.find(s => s.error)?.error;
+    const reason = result.steps.find((s) => s.error)?.error;
     throw new Error(reason ?? 'Omega could not complete this shift.');
   }
   if (typeof result.output !== 'string' || !result.output.trim()) {
