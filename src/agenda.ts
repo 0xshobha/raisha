@@ -712,9 +712,14 @@ export class Agenda {
     ]);
     if (!this.stopped) this.beat = Math.max(this.beat, now);
   }
-  start() {
+  start(onProgress?: (beat: number, now: number) => Promise<void>) {
     if (this.timer) return;
-    const pulse = () => void this.tick().catch(() => console.warn('Agenda unavailable. Retrying.'));
+    const pulse = () =>
+      void this.tick()
+        .then(() => {
+          if (!this.stopped) return onProgress?.(this.heartbeat, this.clock());
+        })
+        .catch(() => console.warn('Agenda unavailable. Retrying.'));
     this.timer = setInterval(pulse, 10000);
     this.timer.unref();
     pulse();

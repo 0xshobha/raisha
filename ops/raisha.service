@@ -5,6 +5,10 @@ StartLimitBurst=8
 
 [Service]
 Type=simple
+NotifyAccess=all
+WatchdogSec=90s
+WatchdogSignal=SIGKILL
+LimitCORE=0
 WorkingDirectory=%h/raisha
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PORT=4173

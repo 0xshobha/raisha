@@ -1,3 +1,4 @@
+import { freshBeat, watchdog } from './watchdog.ts';
 import { InboxFault } from './inbox-fault.ts';
 import { Agenda, AgendaFull, StaleTask } from './agenda.ts';
 import { draftGoal, goalInput } from './priority.ts';
@@ -385,7 +386,7 @@ export const server = createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/connect/google') return await callback(req, res, url);
     if (method === 'GET' && pathname === '/api/health') {
       const beat = agenda().heartbeat;
-      const ok = beat > 0 && Date.now() - beat < 40000;
+      const ok = freshBeat(beat, Date.now());
       return sendJson(res, ok ? 200 : 503, { ok, beat });
     }
     if (method === 'GET' && pathname === '/api/shifts') {
@@ -421,13 +422,15 @@ export const server = createServer(async (req, res) => {
   }
 });
 
-server.on('listening', () => agenda().start());
+const standalone = import.meta.url === `file://${process.argv[1]}`;
+const reportProgress = standalone ? watchdog(process.env) : undefined;
+server.on('listening', () => agenda().start(reportProgress));
 server.on('close', () => {
   personal?.close();
   personal = undefined;
 });
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (standalone) {
   server.listen(PORT, '127.0.0.1', () => {
     console.log(`Server listening on ${localOrigins[0].origin}`);
   });

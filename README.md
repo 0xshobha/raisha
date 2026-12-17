@@ -52,7 +52,7 @@ systemctl --user is-active raisha.service
 curl --fail http://127.0.0.1:4173/api/health
 ```
 
-The host, Linux environment and user service manager must stay running. Sleep or shutdown stops execution. An overdue local reminder appears on the next tick. The health endpoint reports worker heartbeat only. Use `systemctl --user disable --now raisha.service` to stop the service and remove its startup links.
+The host, Linux environment and user service manager must stay running. Sleep or shutdown stops execution. An overdue local reminder appears on the next tick. The health endpoint reports the scheduler heartbeat only. The Linux unit uses `/usr/bin/systemd-notify` after successful scheduler cycles. If the worker stops reporting progress for 90 seconds, systemd kills and restarts it. A provider outage alone does not trigger a restart while the scheduler is still running. Check `systemctl --user show raisha.service -p WatchdogUSec -p WatchdogTimestamp -p NRestarts` to verify the watchdog. Foreground runs have no systemd watchdog. Use `systemctl --user disable --now raisha.service` to stop the service and remove its startup links.
 
 ## Connect private sources
 
