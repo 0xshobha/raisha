@@ -54,6 +54,20 @@ curl --fail http://127.0.0.1:4173/api/health
 
 The host, Linux environment and user service manager must stay running. Sleep or shutdown stops execution. An overdue local reminder appears on the next tick. The health endpoint reports the scheduler heartbeat only. The Linux unit uses `/usr/bin/systemd-notify` after successful scheduler cycles. If the worker stops reporting progress for 90 seconds, systemd kills and restarts it. A provider outage alone does not trigger a restart while the scheduler is still running. Check `systemctl --user show raisha.service -p WatchdogUSec -p WatchdogTimestamp -p NRestarts` to verify the watchdog. Foreground runs have no systemd watchdog. Use `systemctl --user disable --now raisha.service` to stop the service and remove its startup links.
 
+## Back up the personal agenda
+
+Run these commands from the checkout as the worker's Linux user. Use the same `RAISHA_HOME` for backup as the running service. Choose private directories outside the checkout. The example creates a separate recovery home and leaves the live service running.
+
+```sh
+mkdir -m 700 -p "$HOME/raisha-archives" "$HOME/raisha-keys"
+pnpm shift backup "$HOME/raisha-archives/day1.raisha" "$HOME/raisha-keys/recovery.key"
+pnpm shift restore "$HOME/raisha-archives/day1.raisha" "$HOME/raisha-keys/recovery.key" "$HOME/raisha-archives/recovered"
+```
+
+Backup reads one SQLite snapshot while the worker can stay online. It creates a random recovery key on first use and reuses that file on later runs. Choose a fresh archive name every time. Keep a secure copy of the key separate from the archives and keep both off the laptop for disk failure recovery. Anyone with both can read the agenda. A lost key cannot be recovered.
+
+The AES-256-GCM archive contains task titles, notes, dates, recurrence, completion and archive status, daily schedule preferences and hashes used to skip duplicate imports. It excludes credentials, connection cursors, chat bindings, queued pages, delivery history, AI results and release reviews. Finish any pending sync first. A restored home must be new. All routines, alerts and replies start off. To use it, stop the old personal worker, set `RAISHA_HOME` to the recovered directory and configure a private `RAISHA_VAULT` for pairing. Review tasks, check connections and import before resuming schedules. Older restored tasks have no DM controls. Messages outside provider history limits may be unavailable.
+
 ## Connect private sources
 
 Start the server with `RAISHA_VAULT` set to an absolute, owner-only directory outside the checkout. The example service uses `~/.local/state/raisha/connections`. Pair [Connections](http://127.0.0.1:4173/#connections) by selecting that directory's `pair` file or entering its key. Keep it private. After first pairing, the personal agenda requires a session. It expires in 24 hours, at restart, on lock or when another browser pairs. The worker keeps running while locked. The release workspace stays accessible on loopback.

@@ -22,6 +22,20 @@ async function startShift() {
   return create(request, correctOnce);
 }
 async function main() {
+  if (command === 'backup' || command === 'restore') {
+    if (!arg || !arg.endsWith('.raisha') || words.length !== (command === 'backup' ? 1 : 2))
+      throw Error('Invalid arguments');
+    const { backup, restore } = await import('./backup.ts');
+    const count = command === 'backup' ? backup(arg, words[0]) : restore(arg, words[0], words[1]);
+    console.log(
+      command === 'backup'
+        ? 'Encrypted agenda saved. Store the recovery key separately.'
+        : 'Agenda restored to a new home. Pair the browser before use. All routines are paused.',
+      count,
+      'tasks.',
+    );
+    return;
+  }
   if (command === 'export' && arg && words.length === 1 && words[0].endsWith('.html')) {
     const saved = await replay(arg);
     writeFileSync(words[0], saved, { flag: 'wx', mode: 0o600, flush: true });
@@ -69,7 +83,11 @@ async function main() {
   if (result.state === 'failed') process.exitCode = 1;
 }
 main().catch((error) => {
-  if (error instanceof IssueError) console.error(error.message);
+  if (command === 'backup' || command === 'restore')
+    console.error(
+      'Agenda operation failed. Check private paths, key, archive integrity and unused destination. See README.',
+    );
+  else if (error instanceof IssueError) console.error(error.message);
   else if (command === 'patch')
     console.error(
       'Patch export failed. Use a reviewed proposal with passing local checks, its Git repository and a new .patch filename.',

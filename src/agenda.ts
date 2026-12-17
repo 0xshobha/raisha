@@ -41,13 +41,16 @@ const input = {
   starred: z.boolean().default(false),
 };
 const match = { id: z.string().uuid(), version: z.number().int().nonnegative() };
+export const dailySchedule = z.object({
+  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  weekdays: z.boolean(),
+});
 export const command = z.discriminatedUnion('action', [
   z
     .object({
       action: z.literal('schedule'),
       job: z.enum(['brief', 'plan']),
-      time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
-      weekdays: z.boolean(),
+      ...dailySchedule.shape,
     })
     .strict(),
   z
@@ -100,7 +103,7 @@ function incompleteImports(s: State, now: number) {
 function routine(next: number, period: number, enabled = false): Routine {
   return { next, period, enabled, failures: 0 };
 }
-function initial(now: number): State {
+export function initialAgenda(now: number): State {
   return {
     tasks: [],
     history: [],
@@ -253,7 +256,9 @@ export class Agenda {
       'PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS agenda(id INTEGER PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS dmTasks(task TEXT PRIMARY KEY, bound TEXT); CREATE TABLE IF NOT EXISTS alerts(task TEXT, due INTEGER, batch TEXT, at INTEGER, receipt TEXT, PRIMARY KEY(task,due)); CREATE INDEX IF NOT EXISTS alertBatch ON alerts(batch);',
     );
     this.db.exec('CREATE TABLE IF NOT EXISTS slackPages(id INTEGER PRIMARY KEY, items TEXT NOT NULL)');
-    this.db.prepare('INSERT OR IGNORE INTO agenda VALUES (1,?)').run(JSON.stringify(initial(this.clock())));
+    this.db
+      .prepare('INSERT OR IGNORE INTO agenda VALUES (1,?)')
+      .run(JSON.stringify(initialAgenda(this.clock())));
   }
   private state(): State {
     return JSON.parse(String(this.db.prepare('SELECT state FROM agenda WHERE id=1').get()!.state));
