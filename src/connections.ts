@@ -33,6 +33,7 @@ const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 const key = () => randomBytes(32).toString('base64url');
 type Pending = {
   used?: boolean;
+  renewing?: string;
   client: Client;
   verifier: string;
   state: string;
@@ -69,11 +70,11 @@ export class Connections {
   get available() {
     return !!this.root;
   }
-  private file(name: Feed | 'pair') {
+  private file(name: Feed | 'pair' | 'desktop') {
     if (!this.root) throw Error('Private folder required');
     return join(this.root, name);
   }
-  private read(name: Feed | 'pair') {
+  private read(name: Feed | 'pair' | 'desktop') {
     const file = this.file(name);
     const st = lstatSync(file);
     if (!st.isFile() || st.nlink !== 1 || st.uid !== process.getuid?.() || st.mode & 0o077)
@@ -109,14 +110,36 @@ export class Connections {
       boolean
     >;
   }
+  get desktopSaved() {
+    return this.available && existsSync(this.file('desktop'));
+  }
+  private begin(client: Client, origin: string, renewing?: string) {
+    const redirect = origin + '/connect/google';
+    const { url, verifier, state } = startGoogle(client, redirect);
+    this.pending = { client, redirect, verifier, state, until: Date.now() + 600000, renewing };
+    return url;
+  }
+  private retryGoogle(origin: string) {
+    if (!this.status().gmail) return this.begin(google.parse(JSON.parse(this.read('desktop'))), origin);
+    const raw = this.read('gmail');
+    const { id, secret, email } = grant.parse(JSON.parse(raw));
+    return this.begin({ id, secret, email }, origin, digest(raw));
+  }
   connect(feed: Feed, config: unknown, origin: string) {
+    if (
+      feed === 'gmail' &&
+      z
+        .object({ saved: z.literal(true) })
+        .strict()
+        .safeParse(config).success
+    )
+      return this.retryGoogle(origin);
     if (!this.available || this.status()[feed]) throw Error('Cannot replace existing account');
     if (feed === 'gmail') {
-      const client = google.parse(config),
-        redirect = origin + '/connect/google';
-      const { url, verifier, state } = startGoogle(client, redirect);
-      this.pending = { client, redirect, verifier, state, until: Date.now() + 600000 };
-      return url;
+      if (this.desktopSaved) throw new InboxFault('saved');
+      const { remember, ...client } = google.extend({ remember: z.boolean().optional() }).parse(config);
+      if (remember) atomic(this.file('desktop'), client);
+      return this.begin(client, origin);
     }
     const cfg = chat.parse(config);
     validateChat(feed, cfg);
@@ -156,16 +179,22 @@ export class Connections {
     if (
       !session ||
       session !== this.session ||
-      this.status().gmail ||
+      (p.renewing
+        ? !this.status().gmail || digest(this.read('gmail')) !== p.renewing
+        : this.status().gmail) ||
       this.pending !== p ||
       Date.now() >= Math.min(p.until, this.expires)
     )
       throw Error('Connection interrupted');
     this.pending = undefined;
     atomic(this.file('gmail'), { ...p.client, refresh });
+    if (this.desktopSaved) unlinkSync(this.file('desktop'));
   }
   disconnect(feed: Feed) {
-    if (feed === 'gmail') this.pending = undefined;
+    if (feed === 'gmail') {
+      this.pending = undefined;
+      if (this.desktopSaved) unlinkSync(this.file('desktop'));
+    }
     if (this.status()[feed]) unlinkSync(this.file(feed));
   }
   async notify(bound: string, count: number) {

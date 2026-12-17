@@ -405,3 +405,48 @@ test('locking the vault during Telegram setup rejects the late match', async (t)
   await assert.rejects(match);
   assert.equal(c.status().telegram, false);
 });
+
+test('a saved desktop client survives restart, checks mailbox on renewal and forgets the staged copy', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'desktop-client-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const a = new Connections(dir, queue().send);
+  const key = readFileSync(join(dir, 'pair'), 'utf8');
+  a.pair(key);
+  const { origin } = new URL(redirect);
+  a.connect('gmail', { ...client, remember: true }, origin);
+  assert.equal(a.status().gmail, false);
+  assert.equal(statSync(join(dir, 'desktop')).mode & 0o777, 0o600);
+  const b = new Connections(
+    dir,
+    queue(
+      googleGrant,
+      me,
+      googleGrant,
+      { emailAddress: 'other@example.org' },
+      { ...googleGrant, refresh_token: 'renewed' },
+      me,
+    ).send,
+  );
+  b.pair(key);
+  assert.equal(b.desktopSaved, true);
+  assert.throws(() => b.connect('gmail', client, origin), { kind: 'saved' });
+  function resume() {
+    const login = new URL(b.connect('gmail', { saved: true }, origin)!);
+    assert.equal(login.searchParams.get('login_hint'), client.email);
+    assert.equal(login.href.includes(client.secret), false);
+    return b.finish(new URL(redirect + '?code=test&state=' + login.searchParams.get('state')));
+  }
+  await resume();
+  assert.equal(b.desktopSaved, false);
+  assert.equal(b.status().gmail, true);
+  const token = () => JSON.parse(readFileSync(join(dir, 'gmail'), 'utf8')).refresh;
+  await assert.rejects(resume(), { kind: 'mailbox' });
+  assert.equal(token(), googleGrant.refresh_token);
+  await resume();
+  assert.equal(token(), 'renewed');
+  b.disconnect('gmail');
+  assert.throws(() => b.connect('gmail', { saved: true }, origin));
+  b.connect('gmail', { ...client, remember: true }, origin);
+  b.disconnect('gmail');
+  assert.equal(b.desktopSaved, false);
+});

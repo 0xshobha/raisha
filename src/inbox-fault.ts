@@ -11,6 +11,7 @@ const messages = {
   bot: 'Use the token from a dedicated bot account.',
   scopes: 'Reinstall the Slack bot with im:read and im:history, then reconnect.',
   mailbox: 'Sign in to the same mailbox you entered in Raisha.',
+  saved: 'Resume the saved Google sign-in or remove that client first.',
   grant: 'Google did not grant offline metadata access. Check the desktop client and try again.',
   consent: 'Google sign-in was cancelled. You can start again when ready.',
   waiting:

@@ -40,6 +40,7 @@ export type AgendaView = {
   model: boolean;
   vault: boolean;
   paired: boolean;
+  desktopSaved: boolean;
   alerts: {
     verified: boolean;
     enabled: boolean;

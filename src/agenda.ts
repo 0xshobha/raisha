@@ -276,6 +276,7 @@ export class Agenda {
       beat: this.beat,
       model: !!process.env.GEMINI_API_KEY,
       connected: this.vault.status(),
+      desktopSaved: paired && this.vault.desktopSaved,
       alerts: { verified: !!verifiedChat, enabled: !!alertChat, latest: latest && { ...latest } },
       vault: this.vault.available,
       paired,

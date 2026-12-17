@@ -142,7 +142,10 @@ function Settings({
       className="source-form"
       onSubmit={async (e) => {
         e.preventDefault();
-        const config = Object.fromEntries(new FormData(e.currentTarget));
+        const config: Record<string, FormDataEntryValue | boolean> = Object.fromEntries(
+          new FormData(e.currentTarget),
+        );
+        if (google) config.remember = Boolean(config.remember);
         fail('');
         if (google && config.file instanceof File) {
           try {
@@ -203,6 +206,10 @@ function Settings({
           >
             {manual ? 'Choose a JSON file' : 'Enter client details instead'}
           </button>
+          <label>
+            <input type="checkbox" name="remember" /> Keep the desktop client and email in my private vault
+            if sign-in is interrupted
+          </label>
           {error && (
             <p role="alert" className="routine-error">
               {error}
@@ -294,6 +301,7 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
       {feeds.map((feed) => {
         const job = view.jobs[feed],
           configured = view.connected[feed];
+        const staged = feed === 'gmail' && view.desktopSaved && !configured;
         const active = !!job.lease && job.lease.until > Date.now();
         const waiting = !!job.retryAt && job.retryAt > Date.now();
         const awaitingMessage = feed === 'telegram' && !view.alerts.verified;
@@ -318,7 +326,9 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
                         : feed === 'gmail'
                           ? 'Mailbox linked'
                           : 'Saved · unverified'
-                  : 'Not connected'}
+                  : staged
+                    ? 'Waiting for Google'
+                    : 'Not connected'}
               </small>
             </div>
             <p>{guides[feed]}</p>
@@ -362,7 +372,20 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
             )}
             {view.paired && (
               <div className="routine-actions">
-                {configured ? (
+                {feed === 'gmail' && (staged || configured) && (
+                  <button
+                    type="button"
+                    disabled={busy || active}
+                    onClick={() => submit({ action: 'connect', feed, config: { saved: true } })}
+                  >
+                    {staged ? 'Resume Google sign-in' : 'Renew Google access'}
+                  </button>
+                )}
+                {staged ? (
+                  <button type="button" disabled={busy} onClick={() => choose(feed)}>
+                    Forget desktop client
+                  </button>
+                ) : configured ? (
                   <>
                     <button
                       type="button"
@@ -413,11 +436,12 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
             )}
             {view.paired &&
               form === feed &&
-              (configured ? (
+              (configured || staged ? (
                 <div className="pairing">
                   <p>
-                    Remove this local token and stop importing? Existing tasks stay. Revoke access at the
-                    provider separately.
+                    {staged
+                      ? 'Remove this pending Google sign-in and its saved desktop client?'
+                      : 'Remove this local token and stop importing? Existing tasks stay. Revoke access at the provider separately.'}
                   </p>
                   <button
                     type="button"
@@ -426,7 +450,7 @@ export function InboxSources({ view, submit, busy }: { view: AgendaView; submit:
                       if (await submit({ action: 'disconnect', feed })) choose(undefined);
                     }}
                   >
-                    Remove token
+                    {staged ? 'Remove client' : 'Remove token'}
                   </button>
                   <button type="button" disabled={busy} onClick={() => choose(undefined)}>
                     Cancel
