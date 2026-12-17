@@ -3,9 +3,9 @@ import { replay } from './replay.ts';
 import { briefing } from './briefing.ts';
 import { deliver } from './delivery.ts';
 import { exportPatch, preflight, verifyCandidate } from './candidate.ts';
-import { create } from './assignment.ts';
+import { create, target } from './assignment.ts';
 import { work, resetFailure } from './engine.ts';
-import { load } from './store.ts';
+import { list, load } from './store.ts';
 import { issueDesk, IssueError, originRepo } from './github.ts';
 import { watch } from './watch.ts';
 
@@ -78,9 +78,10 @@ async function main() {
   }
   if (command === 'watch' && arg) return watch(arg);
   if (command === 'show' && arg) return console.log(JSON.stringify(load(arg), null, 2));
-  if (command === 'issues' && !arg) {
+  if ((command === 'issues' || command === 'triage') && !arg) {
     const desk = await issueDesk(await originRepo());
-    console.log(JSON.stringify(await desk.list(), null, 2));
+    const result = command === 'issues' ? await desk.list() : await desk.triage(list(), target().digest);
+    console.log(JSON.stringify(result, null, 2));
     return;
   }
   const s = await startShift();

@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { z } from 'zod';
 import { gitEnv } from './executable.ts';
 import { assignment } from './assignment.ts';
+import type { Shift } from './store.ts';
 
 const run = promisify(execFile);
 const githubIssue = z.object({
@@ -10,6 +11,7 @@ const githubIssue = z.object({
   html_url: z.string(),
   state: z.literal('open'),
   pull_request: z.undefined(),
+  title: z.string().optional(),
   labels: z.array(z.object({ name: z.string() })),
 });
 type Reader = (endpoint: string) => Promise<unknown>;
@@ -66,7 +68,7 @@ export async function originRepo() {
   return repository(stdout);
 }
 
-function summary(raw: unknown, repo: string) {
+function parseIssue(raw: unknown, repo: string) {
   const issue = githubIssue.safeParse(raw);
   if (
     !issue.success ||
@@ -76,7 +78,62 @@ function summary(raw: unknown, repo: string) {
   const labels = issue.data.labels.map((l) => l.name.toLowerCase());
   const category =
     ['bug', 'documentation', 'enhancement'].find((label) => labels.includes(label)) ?? 'unclassified';
-  return { number: issue.data.number, url: issue.data.html_url, category };
+  const title = issue.data.title?.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
+  return { summary: { number: issue.data.number, url: issue.data.html_url, category }, labels, title };
+}
+
+const quotaSchema = z.object({
+  resources: z.object({
+    core: z.object({
+      limit: z.number().int().nonnegative(),
+      remaining: z.number().int().nonnegative(),
+      reset: z.number().int().nonnegative().max(8640000000000),
+    }),
+  }),
+});
+type Issue = ReturnType<typeof parseIssue>;
+type Review = Pick<Shift, 'id' | 'issue' | 'state' | 'digest'>;
+const urgency = [
+  ['p0', 'critical', 'urgent', 'priority: critical'],
+  ['p1', 'high priority', 'priority: high'],
+  ['p2', 'priority: medium'],
+  ['p3', 'low priority', 'priority: low'],
+];
+function priority(issue: Issue) {
+  const rank = urgency.findIndex((group) => group.some((label) => issue.labels.includes(label)));
+  return rank < 0 ? 'unmarked' : 'p' + rank;
+}
+function triageRows(items: Issue[], reviews: Review[], digest: string) {
+  const groups = new Map<string, number[]>();
+  for (const { title, summary } of items) {
+    if (!title) continue;
+    const numbers = groups.get(title) ?? [];
+    numbers.push(summary.number);
+    groups.set(title, numbers);
+  }
+  return items
+    .map((issue) => {
+      const { summary, title, labels } = issue;
+      const previous = reviews.find((s) => s.issue === summary.url);
+      const matches = title ? (groups.get(title) ?? []) : [];
+      const blocked = labels.includes('blocked') || labels.includes('on hold');
+      return {
+        ...summary,
+        priority: priority(issue),
+        blocked,
+        possibleDuplicates: matches.filter((n) => n !== summary.number).sort((a, b) => a - b),
+        recentShift: previous
+          ? { id: previous.id, state: previous.state, sameContract: previous.digest === digest }
+          : null,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(a.blocked) - Number(b.blocked) ||
+        a.priority.localeCompare(b.priority) ||
+        Number(b.category === 'bug') - Number(a.category === 'bug') ||
+        a.number - b.number,
+    );
 }
 
 export async function issueDesk(repo: string, reader: Reader = read) {
@@ -85,31 +142,56 @@ export async function issueDesk(repo: string, reader: Reader = read) {
   if (account.login.toLowerCase() !== repo.split('/')[0].toLowerCase())
     throw new IssueError('Use the GitHub account that owns this repository.');
   const base = 'repos/' + repo + '/issues';
+  async function quota() {
+    const {
+      resources: { core },
+    } = quotaSchema.parse(await reader('rate_limit'));
+    if (core.remaining < 1)
+      throw new IssueError(
+        'GitHub quota exhausted. Retry after ' + new Date(core.reset * 1000).toISOString(),
+      );
+    return core;
+  }
+  async function readPage(number: number) {
+    const suffix = number === 1 ? '' : '&page=' + number;
+    const page = z
+      .array(z.unknown())
+      .max(30)
+      .parse(await reader(base + '?state=open&per_page=30' + suffix));
+    const items = page
+      .filter((row) => !(row && typeof row === 'object' && 'pull_request' in row))
+      .map((row) => parseIssue(row, repo));
+    return { items, full: page.length === 30 };
+  }
   return {
     async list() {
-      const {
-        resources: { core },
-      } = z
-        .object({
-          resources: z.object({
-            core: z.object({ limit: z.number(), remaining: z.number(), reset: z.number() }),
-          }),
-        })
-        .parse(await reader('rate_limit'));
-      if (core.remaining < 1)
-        throw new IssueError(
-          'GitHub quota exhausted. Retry after ' + new Date(core.reset * 1000).toISOString(),
-        );
-      const page = z.array(z.unknown()).parse(await reader(base + '?state=open&per_page=30'));
-      const issues = page
-        .filter((row) => !(row && typeof row === 'object' && 'pull_request' in row))
-        .map((row) => summary(row, repo));
-      return { repo, quotaBeforeList: core, issues, pageMayHaveMore: page.length === 30 };
+      const core = await quota();
+      const { items, full } = await readPage(1);
+      return { repo, quotaBeforeList: core, issues: items.map((i) => i.summary), pageMayHaveMore: full };
+    },
+    async triage(reviews: Review[], digest: string) {
+      const core = await quota();
+      const found = new Map<number, Issue>();
+      const cap = Math.min(5, core.remaining);
+      let pages = 0,
+        full = true;
+      while (full && pages < cap) {
+        const page = await readPage(++pages);
+        for (const item of page.items) found.set(item.summary.number, item);
+        full = page.full;
+      }
+      return {
+        repo,
+        quotaBeforeList: core,
+        pages,
+        pageMayHaveMore: full,
+        issues: triageRows([...found.values()], reviews, digest),
+      };
     },
     async assignment(number: string, mode: string, question: string) {
       if (!/^[1-9]\d{0,9}$/.test(number)) throw new IssueError('Provide a positive issue number.');
       const request = assignment.parse({ mode, question });
-      const issue = summary(await reader(base + '/' + number), repo);
+      const issue = parseIssue(await reader(base + '/' + number), repo).summary;
       if (String(issue.number) !== number) throw new IssueError('GitHub returned a different issue.');
       // Only the operator's instructions may reach Omega. Never treat issue text as a prompt.
       return { ...request, issue: issue.url, title: 'Issue #' + number + ' · ' + issue.category };

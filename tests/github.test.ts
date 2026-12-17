@@ -91,3 +91,89 @@ test('a selected issue becomes a measured local shift without passing issue text
   assert.doesNotMatch(JSON.stringify(result), /untrusted/);
   assert.equal(result.patch, undefined);
 });
+
+function ticket(number: number, title: string, ...labels: string[]) {
+  return {
+    ...issue,
+    number,
+    html_url: 'https://github.com/' + repo + '/issues/' + number,
+    title,
+    labels: labels.map((name) => ({ name })),
+  };
+}
+const pr = { pull_request: {} };
+test('triage skips PR-only pages, merges moving results and flags duplicate titles without printing them', async () => {
+  const urls: string[] = [];
+  const pages = [
+    Array(30).fill(pr),
+    [
+      ticket(9, 'Private   title', 'P1'),
+      ticket(8, 'untrusted', 'blocked', 'urgent'),
+      ...Array(28).fill(pr),
+    ],
+    [
+      ticket(9, 'Private   title', 'P1'),
+      ticket(6, 'ＰＲＩＶＡＴＥ title', 'bug', 'priority: high'),
+      ticket(10, 'Other', 'documentation', 'P0'),
+      ticket(7, '', 'enhancement'),
+      ticket(2, '', 'bug'),
+      ticket(3, 'short', 'p3'),
+    ],
+  ];
+  const desk = await issueDesk(repo, async (path) => {
+    if (path === 'user') return account;
+    if (path === 'rate_limit') return limits(10);
+    urls.push(path);
+    return pages.shift();
+  });
+  const result = await desk.triage(
+    [
+      { id: 'new', state: 'held', issue: ticket(9, '').html_url, digest: 'old' },
+      { id: 'old', state: 'failed', issue: ticket(9, '').html_url, digest: 'current' },
+      { id: 'other', state: 'running', issue: ticket(6, '').html_url, digest: 'current' },
+    ],
+    'current',
+  );
+  assert.equal(result.pageMayHaveMore, false);
+  assert.equal(result.pages, 3);
+  assert.match(urls[2], /per_page=30&page=3$/);
+  assert.deepEqual(
+    result.issues.map((i) => i.number),
+    [10, 6, 9, 3, 2, 7, 8],
+  );
+  assert.equal(result.issues.at(-1)?.blocked, true);
+  assert.deepEqual(result.issues[1].possibleDuplicates, [9]);
+  assert.deepEqual(result.issues[2].possibleDuplicates, [6]);
+  assert.deepEqual(result.issues[4].possibleDuplicates, []);
+  assert.equal(result.issues[1].recentShift?.sameContract, true);
+  assert.deepEqual(result.issues[2].recentShift, { id: 'new', state: 'held', sameContract: false });
+  assert.doesNotMatch(JSON.stringify(result), /untrusted|private|title|short|priority: high/i);
+});
+test('triage caps page requests at the available budget and surfaces incomplete scans', async () => {
+  for (const remaining of [0, 1, 2, 5, 5000]) {
+    let reads = 0;
+    const desk = await issueDesk(repo, async (path) => {
+      if (path === 'user') return account;
+      if (path === 'rate_limit') return limits(remaining);
+      reads++;
+      return Array(30).fill(pr);
+    });
+    if (!remaining) await assert.rejects(desk.triage([], 'current'), /exhausted/);
+    else {
+      const result = await desk.triage([], 'current');
+      assert.equal(result.pageMayHaveMore, true);
+      assert.deepEqual(result.issues, []);
+    }
+    assert.equal(reads, Math.min(5, remaining));
+  }
+});
+test('a cross-repository result on a later page invalidates triage', async () => {
+  const desk = await issueDesk(repo, async (path) => {
+    if (path === 'user') return account;
+    if (path === 'rate_limit') return limits(4);
+    if (path.endsWith('page=2'))
+      return [{ ...issue, html_url: 'https://github.com/other/example/issues/42' }];
+    return Array(30).fill(issue);
+  });
+  await assert.rejects(desk.triage([], 'current'), /target repository/);
+});
