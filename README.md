@@ -37,7 +37,7 @@ In [Today](http://127.0.0.1:4173/#today), add a task with a due date or paste up
 
 **Listen to my day** reads a local English summary including up to three task titles. Due work comes first, then starred items, today's remaining deadlines and the oldest unscheduled work. **Save calendar** downloads the next occurrence of each dated open task as a 25-minute event with a five-minute alarm. The file contains task titles. It is a snapshot and won't update after import.
 
-The planning agent has no tools. **Plan my day** sends workload counts to Gemini through Omega. Raisha checks the proposed first step and time limit against your workload. The recommendation expires when the counts change or a new day starts in India. **Break down a goal** sends the goal you type and returns three to six proposed steps. Change or remove them before saving. Neither action passes the planner your inbox or task list. Model use can incur charges.
+The planning agent has no tools. **Plan my day** sends workload counts to Gemini through Omega. Raisha checks the proposed first step and time limit against your workload. A task edit, a change in workload counts or inbox completeness, a disconnected account or a new day in India invalidates the recommendation. If that happens during planning, Raisha discards the late answer and waits for your next request or scheduled plan. It does not repeat the model call automatically. **Break down a goal** sends the goal you type and returns three to six proposed steps. Change or remove them before saving. Neither action passes the planner your inbox or task list. Model use can incur charges.
 
 ## Keep the worker running
 

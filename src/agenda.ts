@@ -92,6 +92,7 @@ type State = {
   jobs: Record<Job, Routine>;
   previous: Partial<Record<Feed, { cursor: string; bound: string; draining?: boolean }>>;
   protected: boolean;
+  agendaRevision?: number;
   digest?: string;
   verifiedChat?: string;
   alertChat?: string;
@@ -106,10 +107,10 @@ function importing(job: Routine, now: number) {
   const lease = job.lease;
   return !!lease && !lease.cancelled && !lease.checking && lease.until > now;
 }
-function incompleteImports(s: State, now: number) {
+function incompleteImports(s: State, now: number, includeActive = true) {
   const pending = feeds.filter((feed) => {
     const job = s.jobs[feed];
-    if (job.error || importing(job, now)) return true;
+    if (job.error || (includeActive && importing(job, now))) return true;
     if (job.enabled && job.next <= now && (job.retryAt ?? 0) > now) return true;
     const previous = s.previous[feed];
     return (
@@ -195,6 +196,9 @@ export class StaleTask extends Error {}
 function checkCapacity(s: State, adding: number) {
   if (s.tasks.filter((t) => !t.completed && !t.archived).length + adding > 2000) throw new AgendaFull();
 }
+function reviseAgenda(s: State) {
+  s.agendaRevision = (s.agendaRevision ?? 0) + 1;
+}
 function append(s: State, t: Pick<Task, 'title' | 'source'>, now: number) {
   const task: Task = {
     id: randomUUID(),
@@ -209,6 +213,7 @@ function append(s: State, t: Pick<Task, 'title' | 'source'>, now: number) {
     created: now,
     ...t,
   };
+  reviseAgenda(s);
   s.tasks.unshift(task);
   return task;
 }
@@ -277,6 +282,7 @@ function changeTask(
     }
   }
   if (!wasOpen && !t.archived && !t.completed) checkCapacity(s, 0);
+  reviseAgenda(s);
   t.version++;
 }
 function workload(tasks: Task[], now: number): Load {
@@ -290,8 +296,9 @@ function workload(tasks: Task[], now: number): Load {
     interruptions: shifts.filter((s) => s.events.some((e) => e.step === 'resume')).length,
   };
 }
-function planBasis(counts: Load, now: number) {
-  return JSON.stringify([morning(now, 0), counts]);
+const changedPlan = 'The day, tasks or inbox status changed. Plan again when ready.';
+function planBasis(s: State, now: number, counts = workload(s.tasks, now)) {
+  return JSON.stringify([morning(now, 0), counts, s.agendaRevision ?? 0, incompleteImports(s, now, false)]);
 }
 type Result = { detail: string; basis?: string; batch?: Awaited<ReturnType<Connections['poll']>> };
 export class Agenda {
@@ -331,8 +338,13 @@ export class Agenda {
   private transaction<T>(fn: (s: State) => T): T {
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const s = this.state(),
-        result = fn(s);
+      const s = this.state();
+      const at = this.clock();
+      // Ignore temporary read leases. A failed import or backlog transition invalidates advice
+      // even if the next poll restores the same counts before a pending model answer arrives.
+      const before = incompleteImports(s, at, false);
+      const result = fn(s);
+      if (before !== incompleteImports(s, at, false)) reviseAgenda(s);
       this.db.prepare('UPDATE agenda SET state=? WHERE id=1').run(JSON.stringify(s));
       this.db.exec('COMMIT');
       return result;
@@ -376,13 +388,14 @@ export class Agenda {
     });
   }
   view(paired = false): AgendaView {
-    const { tasks, history, jobs, alertChat, verifiedChat, previous } = this.state();
+    const state = this.state();
+    const { tasks, history, jobs, alertChat, verifiedChat, previous } = state;
     const advice = jobs.plan;
     if (advice.result) {
       const at = this.clock();
-      if (advice.error || advice.planBasis !== planBasis(workload(tasks, at), at)) {
+      if (advice.error || advice.planBasis !== planBasis(state, at)) {
         delete advice.result;
-        advice.error ??= 'The day or workload changed. Plan again for a current recommendation.';
+        advice.error ??= changedPlan;
       }
     }
     // The durable intent survives a crash. Only the dispatching worker can report live progress.
@@ -416,6 +429,7 @@ export class Agenda {
       const lease = s.jobs[feed].lease;
       if (lease) this.active.get(lease.id)?.abort();
       this.vault.disconnect(feed);
+      reviseAgenda(s);
       for (const kind of ['plan', 'brief'] as const) {
         const job = s.jobs[kind];
         if (!job.awaitingImportsUntil) continue;
@@ -584,7 +598,7 @@ export class Agenda {
       const counts = workload(s.tasks, at);
       if (kind === 'plan')
         return {
-          basis: planBasis(counts, at),
+          basis: planBasis(s, at, counts),
           detail: [incompleteImports(s, at), await this.planner(counts, signal)].filter(Boolean).join('. '),
         };
       const { open, due, priority, reviews } = counts;
@@ -660,7 +674,18 @@ export class Agenda {
       const { detail, reply } = result.batch
         ? this.saveBatch(s, kind as Feed, result.batch, at, id)
         : { detail: result.detail, reply: undefined };
-      if (kind === 'plan') j.planBasis = result.basis;
+      if (kind === 'plan') {
+        if (result.basis !== planBasis(s, at)) {
+          delete j.result;
+          delete j.planBasis;
+          j.error = changedPlan;
+          j.failures = 0;
+          j.next = nextDaily(at, j.schedule);
+          log(s, { kind, at, detail: changedPlan });
+          return;
+        }
+        j.planBasis = result.basis;
+      }
       j.result = detail;
       j.finished = at;
       j.failures = 0;

@@ -1264,3 +1264,175 @@ test('an in-flight read cannot clear a reminder cooldown and only still-due aler
   assert.deepEqual(b.view().alerts.latest, { at: time, count: 1, receipt: '99' });
   b.close();
 });
+
+test('a late plan cannot resurface after the workload changes and returns to its original counts', async (t) => {
+  const dir = join(home, 'stale-plan');
+  const answer = Promise.withResolvers<string>();
+  let calls = 0;
+  const create = () =>
+    new Agenda(
+      dir,
+      new Connections(),
+      async () => {
+        calls++;
+        return answer.promise;
+      },
+      now,
+    );
+  const a = create(),
+    b = create();
+  t.after(() => {
+    a.close();
+    b.close();
+  });
+  const pending = a.apply(job('plan'));
+  await b.apply({ action: 'add', title: 'Private' });
+  const task = b.view().tasks[0];
+  await b.apply({ action: 'task', op: 'complete', id: task.id, version: task.version });
+  answer.resolve('Late recommendation');
+  await pending;
+  const view = b.view();
+  assert.equal(view.jobs.plan.result, undefined);
+  assert.match(view.jobs.plan.error!, /changed/);
+  assert.equal(view.jobs.plan.failures, 0);
+  assert.doesNotMatch(JSON.stringify(view.history), /Late recommendation/);
+  await b.tick();
+  assert.equal(calls, 1);
+  await b.apply(job('plan'));
+  assert.equal(a.view().jobs.plan.result, 'Late recommendation');
+  await b.apply({ action: 'task', op: 'reopen', id: task.id, version: 1 });
+  await b.apply({ action: 'task', op: 'complete', id: task.id, version: 2 });
+  const reopened = create();
+  t.after(() => reopened.close());
+  assert.equal(reopened.view().jobs.plan.result, undefined);
+  assert.equal(calls, 2);
+});
+
+test('a scheduled plan rejects an inbox outage during inference even without new tasks', async (t) => {
+  const dir = join(home, 'planner-outage');
+  const vault = new Connections(join(dir, 'vault'));
+  vault.connect('discord', { owner: '123', channel: '456', token: 'test-only' }, '');
+  let fail = false;
+  vault.poll = async () => {
+    if (fail) throw Error('provider failure');
+    return { cursor: '1', bound: 'one', items: [] };
+  };
+  const answer = Promise.withResolvers<string>(),
+    started = Promise.withResolvers<void>();
+  let calls = 0,
+    clock = Date.parse('2026-12-22T07:59:00+05:30');
+  const a = new Agenda(
+    dir,
+    vault,
+    async (load) => {
+      assert.deepEqual(Object.keys(load).sort(), ['due', 'interruptions', 'open', 'priority', 'reviews']);
+      calls++;
+      started.resolve();
+      return answer.promise;
+    },
+    () => clock,
+  );
+  t.after(() => a.close());
+  await a.apply(job('discord'));
+  const key = process.env.GEMINI_API_KEY;
+  try {
+    process.env.GEMINI_API_KEY = 'test-only';
+    await a.apply(job('plan', 'enable'));
+  } finally {
+    if (key === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = key;
+  }
+  clock += 60000;
+  const tick = a.tick();
+  await started.promise;
+  fail = true;
+  await a.apply(job('discord'));
+  answer.resolve('Leave the day free');
+  await tick;
+  assert.equal(a.view().jobs.plan.result, undefined);
+  assert.match(a.view().jobs.plan.error!, /changed/);
+  assert.equal(a.view().jobs.plan.next, clock + 86400000);
+  assert.doesNotMatch(JSON.stringify(a.view().history), /Leave the day free/);
+  fail = false;
+  await a.apply(job('discord'));
+  await a.tick();
+  assert.equal(calls, 1);
+  assert.equal(a.view().jobs.plan.result, undefined);
+  await a.apply(job('plan'));
+  await a.apply(job('discord'));
+  assert.equal(a.view().jobs.plan.result, 'Leave the day free');
+  assert.equal(calls, 2);
+});
+
+test('disconnect during planning invalidates the answer even after reconnecting with no new messages', async (t) => {
+  const dir = join(home, 'planner-disconnect');
+  const vault = new Connections(join(dir, 'vault'));
+  const connect = () => vault.connect('discord', { owner: '123', channel: '456', token: 'test-only' }, '');
+  connect();
+  vault.poll = async () => ({ cursor: '1', bound: 'one', items: [] });
+  const pending = Promise.withResolvers<string>();
+  const a = new Agenda(dir, vault, async () => pending.promise, now);
+  t.after(() => a.close());
+  await a.apply(job('discord'));
+  const request = a.apply(job('plan'));
+  a.disconnect('discord');
+  connect();
+  await a.apply(job('discord'));
+  pending.resolve('Stale after disconnect');
+  await request;
+  const view = a.view();
+  assert.match(view.jobs.plan.error!, /changed/);
+  assert.doesNotMatch(JSON.stringify(view), /Stale after disconnect/);
+});
+
+test('Omega sends only workload counts and discards a late recommendation before logging it', async (t) => {
+  const key = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'offline-replay';
+  const app = new Agenda(join(home, 'wire-plan'), new Connections(), undefined, now);
+  t.after(() => {
+    app.close();
+    if (key === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = key;
+  });
+  const requests: string[] = [];
+  const started = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    requests.push(String(init.body));
+    started.resolve();
+    await release.promise;
+    const delta = { content: JSON.stringify({ first: 'task', minutes: 15 }) };
+    const chunk = { choices: [{ index: 0, delta, finish_reason: 'stop' }] };
+    return new Response('data: ' + JSON.stringify(chunk) + '\n\n', {
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  });
+  const add = () => app.apply({ action: 'add', title: 'PRIVATE_TITLE', note: 'PRIVATE_NOTE' });
+  await add();
+  const request = app.apply(job('plan'));
+  await Promise.race([started.promise, request]);
+  await add();
+  release.resolve();
+  await request;
+  assert.match(app.view().jobs.plan.error!, /changed/);
+  assert.doesNotMatch(JSON.stringify(app.view().history), /Take 15/);
+  assert.equal(requests.length, 1);
+  await app.apply(job('plan'));
+  assert.match(app.view().jobs.plan.result!, /Take 15/);
+  assert.equal(requests.length, 2);
+  for (const [i, body] of requests.entries()) {
+    assert.doesNotMatch(body, /PRIVATE_TITLE|PRIVATE_NOTE|agendaRevision/);
+    const { tools, messages } = JSON.parse(body);
+    assert.equal(tools?.length ?? 0, 0);
+    assert.equal(messages.length, 2);
+    assert.equal(messages[0].role, 'system');
+    assert.equal(messages[1].role, 'user');
+    assert.deepEqual(JSON.parse(messages[1].content), {
+      due: 0,
+      open: i + 1,
+      priority: 0,
+      reviews: 0,
+      interruptions: 0,
+    });
+  }
+});
