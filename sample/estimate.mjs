@@ -1,3 +1,3 @@
 export function estimateMinutes(eta) {
-  return eta;
+  return Math.ceil(eta / 60);
 }

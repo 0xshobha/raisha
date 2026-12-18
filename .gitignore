@@ -1,5 +1,4 @@
 /credentials
-.env*
 !.env.example
 *.pem
 *.key
@@ -12,3 +11,4 @@
 
 # Raw runs need an intentional privacy review before publication.
 /runs/*.jsonl
+config.bat
