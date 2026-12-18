@@ -49,6 +49,7 @@ interface LogRow {
   intervalMs?: number;
   step?: string;
   detail?: string;
+  streamRetries?: number;
   assessment?: string;
   review?: string;
   inputs?: number;
@@ -181,7 +182,9 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
   )
     return reject('Invalid run configuration or missing source fingerprint');
   const used = new Set<string>();
-  let retried = false;
+  const retryLimit = first.streamRetries ?? 1;
+  if (retryLimit !== 1 && retryLimit !== 2) return reject('Unsupported retry limit');
+  let stepRetries = 0;
   let run = '',
     stage = 0;
   let baseline: LogRow | undefined;
@@ -227,28 +230,23 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
         }
         if (match[1] === 'retrying') {
           if (
-            retried ||
+            stepRetries >= retryLimit ||
             (row.step !== 'inspect' && row.step !== 'review') ||
             order[stage] !== row.step + '.finished'
           )
             return reject('Unexpected or repeated retry');
-          retried = true;
+          stepRetries++;
           out.retries++;
           continue;
         }
-        retried = false;
+        stepRetries = 0;
         action = row.step + '.' + match[1];
       } else if (!action || !batchEvents.has(action)) return reject('Unexpected event');
       if (order[stage++] !== action) return reject('Out-of-order workflow step');
     }
     if (row.event === 'baseline') {
       const delay = elapsed - out.passes * 900000;
-      if (
-        delay < 0 ||
-        delay > 315000 ||
-        row.fromSeconds !== out.tested ||
-        row.toSeconds !== out.tested + 299
-      )
+      if (delay < 0 || delay > 315000 || row.fromSeconds !== out.tested || row.toSeconds !== out.tested + 299)
         return reject('Missing input range or late baseline');
       baseline = row;
     } else if (row.event === 'investigation') {

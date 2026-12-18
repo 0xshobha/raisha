@@ -53,11 +53,17 @@ test('a cut audit review retries once without repeating verification', async (t)
   assert.deepEqual(run.counts(), [3, 1]);
   assert.deepEqual(run.retries(), ['review:workflow.step.retrying']);
 });
-test('two cut audit streams stop the batch before verification', async (t) => {
-  const run = replay(t, [null, null], true);
+test('three cut audit streams stop the batch before verification', async (t) => {
+  const run = replay(t, [null, null, null], true);
   await assert.rejects(run.result, /incomplete/);
-  assert.deepEqual(run.counts(), [2, 0]);
-  assert.deepEqual(run.retries(), ['inspect:workflow.step.retrying']);
+  assert.deepEqual(run.counts(), [3, 0]);
+  assert.deepEqual(run.retries(), Array(2).fill('inspect:workflow.step.retrying'));
+});
+test('a second interrupted review can recover without repeating the check', async (t) => {
+  const run = replay(t, ['inspection', null, null, 'complete'], true);
+  assert.equal(await run.result, 'complete');
+  assert.deepEqual(run.counts(), [4, 1]);
+  assert.deepEqual(run.retries(), Array(2).fill('review:workflow.step.retrying'));
 });
 test('an ordinary shift does not repeat an interrupted review', async (t) => {
   const run = replay(t, ['inspection', null], false);

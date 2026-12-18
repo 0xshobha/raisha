@@ -220,7 +220,14 @@ test('partial log, stalled log, gaps, and terminal pass are distinguished', () =
   }
   writeFileSync(path, text.replace(row(2, 'review', { review: 'fixture' }), '') + finish);
   assert.equal(audits(home, end)[0].status, 'interrupted');
+  const configured = (n: number, limit = 2) =>
+    insertRetry('review', n).replace('{', '{"streamRetries":' + limit + ',');
+  writeFileSync(path, configured(2) + finish);
+  assert.equal(audits(home, end)[0].status, 'complete');
+  assert.equal(audits(home, end)[0].retries, 2);
   for (const changed of [
+    configured(3),
+    configured(2, 3),
     text.replace('workflow_run_1 ', 'workflow_run_0 '),
     insertRetry('review', 2),
     insertRetry('review', 1, 1),

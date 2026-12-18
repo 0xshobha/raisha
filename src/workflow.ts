@@ -65,7 +65,7 @@ export async function runCrew(opts: {
 
   // Only a watch can repeat a tool-free model step. Verification runs once.
   const retry = opts.audit
-    ? { maxAttempts: 2, backoffMs: 2000, retryOn: isModelStreamInterruptedError }
+    ? { maxAttempts: 3, backoffMs: 8000, retryOn: isModelStreamInterruptedError }
     : undefined;
   const plan = defineWorkflow({
     name: 'raisha',

@@ -101,7 +101,13 @@ export async function watch(id: string) {
     appendFileSync(file, JSON.stringify(row) + '\n', { flush: true, mode: 0o600 });
     console.log(row.at, session, pass, event);
   };
-  log('start', { baseRevision: s.revision, hash: s.hash, digest: s.digest, intervalMs: interval });
+  log('start', {
+    streamRetries: 2,
+    baseRevision: s.revision,
+    hash: s.hash,
+    digest: s.digest,
+    intervalMs: interval,
+  });
   try {
     for (; pass <= 28; pass++) {
       while (elapsed() < pass * interval) await sleep(Math.max(1, pass * interval - elapsed()));
