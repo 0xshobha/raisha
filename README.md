@@ -6,7 +6,9 @@ Wake up to a tested patch you can review. Raisha checks one trusted numerical mo
 
 **On hold** · Local checks passed. The proposal has no verified SonarQube result.
 
-[Open the local sample](http://127.0.0.1:4173/?sample) · [Restart records](runs/restart.md) · [Reproduce a restart](#interrupt-and-recover) · [Verify an unattended run](#overnight-check)
+[View sample release review](runs/review.md) · [Restart records](runs/restart.md) · [Reproduce a restart](#interrupt-and-recover) · [Verify an unattended run](#overnight-check)
+
+Run `node runs/verify.mjs` with Node 24 to replay the regression and check the restart record offline. No install needed.
 
 With a copy of `review.html`, open it directly in a browser. The saved sample includes the diff, measurements, audio and transcript. No login or worker is needed. To create the file from the included record, run `pnpm build:site` after installing dependencies and open `showcase/dist/review.html`.
 

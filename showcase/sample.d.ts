@@ -1,3 +1,3 @@
-declare module '*/sample/estimate.mjs' {
+declare module '*/estimate.mjs' {
   export function estimateMinutes(eta: number): number;
 }

@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { estimateMinutes as proposedMinutes } from '../runs/proposal/estimate.mjs';
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -14,7 +15,7 @@ function Checks() {
         input,
         expected,
         before: estimateMinutes(input),
-        after: Math.ceil(input / 60),
+        after: proposedMinutes(input),
       }))
     : [];
   const passed = rows.filter((r) => r.expected === r.after).length;
