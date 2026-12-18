@@ -31,7 +31,7 @@ function Checks() {
       </button>
       <p role="status">
         {show &&
-          `Original failed ${rows.filter((r) => r.before !== r.expected).length} tests. Proposal passed ${passed} of ${rows.length}. Held for cloud review.`}
+          `Original failed ${rows.filter((r) => r.before !== r.expected).length} tests. Proposal passed ${passed} of ${rows.length}. Held during the original review. The later PR check passed.`}
       </p>
       {show && (
         <table>

@@ -1,5 +1,7 @@
 # Why a passing patch stayed on hold
 
+This record describes the December 17 decision. On December 18 the [candidate check passed](https://github.com/0xshobha/raisha/runs/155236232531) on [1c40191 in draft PR #1](https://github.com/0xshobha/raisha/pull/1). The recorded run and audio remain unchanged.
+
 **1,800 min observed → 30 min expected.** The delivery sample returned seconds unchanged. Its [only test](../sample/estimate.test.mjs) checked zero. The [new regression](proposal/regression.test.mjs) failed on the original and passed on the proposal.
 
 ```diff
@@ -38,7 +40,7 @@ The [supervisor record](../src/sample-restart.json) and [application events](../
 
 Patch SHA-256 · `4296a49bd39be8ba95d761a7a827193a7cd5328ad5756b804e396d659b66b3f2`
 
-**On hold** · Seven local checks passed. The patch has no verified SonarQube analysis. The [historical main check](https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c) covers a different revision.
+**Original hold** · Seven local checks passed. At that time, the patch had no verified SonarQube analysis. The [historical main check](https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c) covers a different revision.
 
 ## Reproduce the result offline
 

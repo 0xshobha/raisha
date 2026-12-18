@@ -6,7 +6,9 @@ Wake up to a tested patch you can review. Raisha checks one trusted numerical mo
 
 **1,800 minutes observed → 30 minutes expected.** The sample delivery app displayed seconds as minutes. Its only test checked zero. The new regression failed on the original and passed on the proposal. All seven sample cases passed after the change. The legacy client stayed untouched because its unit was undocumented.
 
-**On hold** · Local checks passed. The proposal has no verified SonarQube result.
+**17 December** · The worker held the proposal after local checks because it lacked a candidate analysis. The saved briefing records that decision.
+
+**18 December** · SonarQube passed [the exact proposal at 1c40191](https://github.com/0xshobha/raisha/runs/155236232531) in [draft PR #1](https://github.com/0xshobha/raisha/pull/1). The [main check on 5f7b891](https://github.com/0xshobha/raisha/runs/155236078175) was separate. The owner still decides whether to merge.
 
 [Try the hosted review](https://raisha.onrender.com/review.html) · [Read the recorded decision](runs/review.md) · [Restart records](runs/restart.md) · [Reproduce a restart](#interrupt-and-recover) · [Verify an unattended run](#overnight-check)
 
@@ -16,7 +18,7 @@ With a copy of `review.html`, open it directly in a browser. The saved sample in
 
 ## Four ways to check a release
 
-Open [Workflows](http://127.0.0.1:47895/#workflows) after starting the site below.
+Open [hosted workflows](https://raisha.onrender.com/#workflows) or [run them locally](http://127.0.0.1:47895/#workflows).
 
 | Question | What to try |
 |---|---|

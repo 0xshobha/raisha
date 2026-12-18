@@ -1,3 +1,4 @@
+import { SampleGate } from '../src/SampleGate.tsx';
 import { useState } from 'react';
 import { Bug, RotateCcw, ShieldCheck, Timer } from 'lucide-react';
 import trace from '../src/sample-restart.json';
@@ -220,8 +221,9 @@ export function Workflows() {
               </a>
             </div>
             <div className="answer">
-              <small>Saved verdict</small>
+              <small>17 Dec · Original verdict</small>
               <h3>On hold</h3>Local checks passed. The patch quality check was unverified.
+              <SampleGate />
               <a href="./review.html">Open the diff and recorded decision →</a>
             </div>
           </div>,

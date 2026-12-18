@@ -1,3 +1,4 @@
+import { SampleGate } from './SampleGate.tsx';
 import trace from './sample-restart.json';
 import { unconfirmed } from './recovery.ts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -178,9 +179,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
   const facts = [
     {
       title: 'Original measurements',
-      detail: before.length
-        ? `${fail.length} of ${before.length} cases failed`
-        : 'Waiting for measurements',
+      detail: before.length ? `${fail.length} of ${before.length} cases failed` : 'Waiting for measurements',
       ok: before.length > 0 && fail.length === 0,
     },
     {
@@ -210,13 +209,16 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
           </h2>
           <strong>
             {!gate && s.state === 'held'
-              ? 'On hold · local checks passed · patch quality check unverified'
+              ? matched
+                ? '17 Dec · Held pending the patch quality check'
+                : 'On hold · local checks passed · patch quality check unverified'
               : readout}
           </strong>
           <p>
             Regression failed on the original and passed on the proposal. {passed}/{after.length} checks
             passed.
           </p>
+          {matched && !gate && <SampleGate />}
           <p>Legacy client unchanged · unit undocumented</p>
           {matched && (
             <details>
@@ -371,13 +373,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                 {t}
                 {t !== 'overview' && (
                   <span>
-                    {t === 'activity'
-                      ? s.events.length
-                      : t === 'changes'
-                        ? s.patch
-                          ? 2
-                          : 0
-                        : before.length}
+                    {t === 'activity' ? s.events.length : t === 'changes' ? (s.patch ? 2 : 0) : before.length}
                   </span>
                 )}
               </button>
