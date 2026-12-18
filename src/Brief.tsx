@@ -210,7 +210,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
           <strong>
             {!gate && s.state === 'held'
               ? matched
-                ? '17 Dec · Held pending the patch quality check'
+                ? '17 Dec · On hold · local checks passed · patch quality check unverified'
                 : 'On hold · local checks passed · patch quality check unverified'
               : readout}
           </strong>

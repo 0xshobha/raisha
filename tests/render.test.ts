@@ -222,9 +222,14 @@ test('the saved sample identifies the measured hold and only its matched restart
   assert.equal(trace.find((row) => row.action === 'SIGKILL')?.hash, s.hash);
   assert.match(screen(), /1,800 min observed/);
   assert.match(screen(), /On hold · local checks passed · patch quality check unverified/);
+  assert.match(screen(), /17 Dec · On hold/);
+  assert.match(screen(), /18 Dec · Candidate passed SonarQube/);
+  assert.match(screen(), /Check 1c40191/);
   assert.match(screen(), /Restart evidence/);
   s.revision = 'a'.repeat(40);
   assert.doesNotMatch(screen(), /Restart evidence/);
+  assert.doesNotMatch(screen(), /Candidate passed SonarQube|Check 1c40191/);
+  assert.match(screen(), /patch quality check unverified/);
   s.invalid = true;
   assert.doesNotMatch(screen(), /1,800 min observed/);
 });
