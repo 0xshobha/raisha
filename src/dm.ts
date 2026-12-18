@@ -3,7 +3,13 @@ import { providerJson } from './inbox-fault.ts';
 import { z } from 'zod';
 
 export type Bot = 'telegram' | 'slack' | 'discord';
-export type Reply = { text: string; speech: string; voice: boolean; checkSent?: number };
+export type Reply = {
+  example?: import('../service/examples.ts').ExampleId;
+  text: string;
+  speech: string;
+  voice: boolean;
+  checkSent?: number;
+};
 const slack = 'https://slack.com/api/';
 function requireReceipt(ok: unknown): asserts ok {
   if (!ok) throw Error('Unconfirmed DM');

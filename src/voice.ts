@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { examples, type ExampleId } from '../service/examples.ts';
 import { unconfirmed } from './recovery.ts';
 import { intact } from './integrity.ts';
 import { answer } from './evidence.ts';
@@ -40,6 +42,11 @@ export function voice(s: Shift, question?: string) {
   return task;
 }
 
+export async function recordedExample(id: ExampleId) {
+  const example = examples.find((item) => item.id === id);
+  if (!example) throw Error('Unknown example');
+  return readFile(new URL('../showcase/public/voices/' + example.id + '.ogg', import.meta.url));
+}
 export async function synthesize(dir: string, text: string): Promise<Buffer> {
   const root = await lstat(dir);
   if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077) !== 0)

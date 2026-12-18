@@ -18,7 +18,11 @@ With a copy of `review.html`, open it directly in a browser. The saved sample in
 
 After `pnpm install --frozen-lockfile` and `pnpm build:site`, run `pnpm serve:site` with Node 24. Open [Your data](http://127.0.0.1:47895/#contract). Enter 3–50 rows of nonnegative integers in the order `input,expected,observed`. The last row tests the proposed rule. When several rules fit, try the suggested boundary input.
 
-The service checks 15 rounding and division rules without a model or credentials. It processes up to 2 KB per request in memory. Use public examples only. Download the test and run `node conversion.test.mjs --original` to replay the observations, then `node conversion.test.mjs` to test the formula. It never runs uploaded code.
+The service checks 16 conversion rules without a model or credentials. It processes up to 2 KB per request in memory. Use public examples only. Download the test and run `node conversion.test.mjs --original` to replay the observations, then `node conversion.test.mjs` to test the formula. It never runs uploaded code.
+
+Try **API retries** to reproduce a two-millisecond delay where the scheduler needs two seconds. **Billing** asks for a rounding decision. **Pagination** rejects a formula that drops the first page for an empty list. These are synthetic checks. Only the delivery review has an associated Omega and Tirion recording of events.
+
+In a private bot chat with replies enabled, send `!example retry`, `!example billing`, `!example pages` or `!example delivery` individually. The bot checks the selected example and attaches its prerecorded ElevenLabs briefing. Ordinary task summaries still use local speech. No private message goes to ElevenLabs. If several examples arrive in one poll, the last one wins. Other task commands in that poll take priority for audio.
 
 For hosting, set `PORT` on the isolated service and start `node service/server.ts`. Only the built showcase and the numeric checker belong on the public host. Keep the personal server, its files and provider keys on your machine.
 

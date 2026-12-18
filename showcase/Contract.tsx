@@ -1,8 +1,13 @@
 import { useState } from 'react';
 import type { check } from '../service/check';
-const sample = '60,1,60\n61,2,61\n1800,30,1800';
+import { examples } from '../service/examples';
 export function Contract() {
-  const [rows, setRows] = useState(sample);
+  const [selected, select] = useState<number>(0);
+  const example = examples[selected];
+  const sample: string = example.csv;
+  const [rows, setRows] = useState<string>(sample);
+  const active = examples.find((item) => item.csv === rows.trim());
+
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ReturnType<typeof check>>();
   const [error, setError] = useState('');
@@ -11,7 +16,7 @@ export function Contract() {
     setResult(undefined);
     setError('');
   }
-  async function submit() {
+  async function submit(value = rows) {
     setBusy(true);
     setError('');
     setResult(undefined);
@@ -19,7 +24,7 @@ export function Contract() {
       const response = await fetch('/api/check', {
         method: 'POST',
         headers: { 'Content-Type': 'text/csv' },
-        body: rows,
+        body: value,
         credentials: 'omit',
         signal: AbortSignal.timeout(10000),
       });
@@ -35,11 +40,25 @@ export function Contract() {
   return (
     <section id="contract">
       <small>Conversion checks · no AI</small>
-      <h2>Test your own numbers.</h2>
-      <p>
-        Paste three to fifty examples. Raisha checks common unit conversions and saves the last row for a
-        separate test.
-      </p>
+      <h2>What fails at the boundary?</h2>
+      <div className="scenarios" aria-label="Run an example" role="group">
+        {examples.map((item, i) => (
+          <button
+            key={item.id}
+            disabled={busy}
+            aria-pressed={active === item}
+            onClick={() => {
+              select(i);
+              edit(item.csv);
+              void submit(item.csv);
+            }}
+          >
+            {item.title}
+          </button>
+        ))}
+      </div>
+      <h3>{active?.question ?? 'Check your own numbers'}</h3>
+      <div>{active?.unit ?? 'Enter 3–50 rows.'} · The last row tests the rule.</div>
       <div className="workbench">
         <div>
           <label htmlFor="rows">Input, expected, observed</label>
@@ -57,7 +76,7 @@ export function Contract() {
             Nonnegative integers only. Send public test data only. The service processes rows in memory.
           </div>
           <div className="actions">
-            <button className="cta" disabled={busy} onClick={submit}>
+            <button className="cta" disabled={busy} onClick={() => submit()}>
               {busy ? 'Checking…' : 'Check conversion'}
             </button>
             <button disabled={busy} onClick={() => edit(rows === sample ? '' : sample)}>
@@ -69,11 +88,38 @@ export function Contract() {
           {error ||
             (result ? (
               <>
-                <strong>{result.failures} original mismatches</strong>
-                <p>{result.message}</p>
+                <strong>
+                  {result.formula
+                    ? 'Proposed rule'
+                    : result.failures
+                      ? 'Hold for review'
+                      : 'No change needed'}
+                </strong>
+                {result.formula && <code>{result.formula}</code>}
+                <p>
+                  {result.failures} original {result.failures === 1 ? 'mismatch' : 'mismatches'}.{' '}
+                  {result.message}
+                </p>
+                {active && (
+                  <div className="listen">
+                    <audio
+                      key={active.id}
+                      controls
+                      preload="metadata"
+                      aria-label={active.title + ' sample briefing'}
+                      src={'/voices/' + active.id + '.ogg'}
+                    />
+                    <details>
+                      <summary>
+                        {active.id === 'delivery' ? 'Recorded seven-test review' : 'Example briefing'} ·
+                        transcript
+                      </summary>
+                      {active.speech}
+                    </details>
+                  </div>
+                )}
                 {result.formula && (
                   <>
-                    <code>{result.formula}</code>
                     <a
                       className="link"
                       download="conversion.test.mjs"
@@ -92,7 +138,8 @@ export function Contract() {
               <>
                 <strong>Which rounding rule fits?</strong>
                 <p>Try 61 seconds. One minute or two? A single boundary case can settle the question.</p>
-                Divisors of 60, 100, 1,000, 3,600 and 60,000 with rounding up, down or to nearest.
+                Divisors of 60, 100, 1,000, 3,600 and 60,000 with rounding up, down or to nearest. Also checks
+                seconds to milliseconds.
               </>
             ))}
         </div>

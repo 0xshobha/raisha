@@ -26,7 +26,7 @@ import { overnight } from './morning.ts';
 import { spoken } from './focus.ts';
 import { ChatBatch } from './dm-tasks.ts';
 import type { Bot, Reply } from './dm.ts';
-import { synthesize } from './voice.ts';
+import { recordedExample, synthesize } from './voice.ts';
 import { canDecide, metadata } from './workspace.ts';
 import { target } from './assignment.ts';
 import { contractCheck } from './contract-check.ts';
@@ -569,11 +569,7 @@ export class Agenda {
           delete s.alertChat;
           return;
         }
-        if (
-          !s.verifiedChat ||
-          s.previous.telegram?.bound !== s.verifiedChat ||
-          !this.vault.status().telegram
-        )
+        if (!s.verifiedChat || s.previous.telegram?.bound !== s.verifiedChat || !this.vault.status().telegram)
           throw Error('Verify chat first');
         s.alertChat = s.verifiedChat;
       });
@@ -916,7 +912,11 @@ export class Agenda {
         reply.speech = [result, reply.speech].filter(Boolean).join(' ');
         reply.text = [result, reply.text].filter(Boolean).join('\n').slice(0, 1000);
       }
-      const audio = reply.voice ? await synthesize(this.dir, reply.speech) : undefined;
+      const audio = reply.example
+        ? await recordedExample(reply.example)
+        : reply.voice
+          ? await synthesize(this.dir, reply.speech)
+          : undefined;
       await this.vault.reply(feed, bound, reply.text, audio, permitted);
       status = audio ? 'Voice briefing confirmed' : 'DM reply confirmed';
     } catch (error) {

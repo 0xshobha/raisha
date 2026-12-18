@@ -1,3 +1,5 @@
+import { examples } from '../service/examples.ts';
+import { check } from '../service/check.ts';
 import { createHash } from 'node:crypto';
 import type { Task } from './agenda-types.ts';
 import { focus } from './focus.ts';
@@ -9,7 +11,7 @@ type Change = (task: Task, op: 'complete' | 'star' | 'snooze' | 'tomorrow' | 'on
 type Item = { text: string; sent?: number };
 type Draft = { title: string; due?: number; repeat?: 'daily' | 'weekdays' };
 const help =
-  'Send !check or !voice check for an approved local check. Send !plan for focus blocks, !voice plan to hear them, !brief for counts, !voice for audio or !tasks for open references. Try !tasks 2, !tasks due, !tasks starred or !tasks repeat. Use !once with a reference to stop repeating and keep the current deadline. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build” or “Remind me every weekday at 09:00 to review” (IST).';
+  'Try !example delivery, !example retry, !example billing or !example pages for a recorded walkthrough. Send !check or !voice check for an approved local check. Send !plan for focus blocks, !voice plan to hear them, !brief for counts, !voice for audio or !tasks for open references. Try !tasks 2, !tasks due, !tasks starred or !tasks repeat. Use !once with a reference to stop repeating and keep the current deadline. Use !done, !star, !unstar, !snooze or !tomorrow with a reference. Try “Remind me in 30 minutes to check the build” or “Remind me every weekday at 09:00 to review” (IST).';
 const missing = 'No matching open task. Check !tasks for current references.';
 const recurring = /^remind me every (day|weekday) at ((?:[01]\d|2[0-3]):[0-5]\d) to (.+)$/i;
 const duration = /^remind me in ([1-9]\d{0,4}) (minute|hour|day)s? to (.+)$/i;
@@ -64,6 +66,7 @@ export class ChatBatch {
   private requested = false;
   private list?: string;
   private checkSent?: number;
+  private example?: (typeof examples)[number];
   private planning = false;
   private showHelp = false;
   constructor(
@@ -93,9 +96,16 @@ export class ChatBatch {
       cmd = text.toLowerCase();
     const sent = item.sent ?? 0;
     const control =
-      /^!(check|plan|voice|brief|tasks|help|done|star|unstar|snooze|tomorrow|once)(?:\s|$)/i.test(text);
+      /^!(example|check|plan|voice|brief|tasks|help|done|star|unstar|snooze|tomorrow|once)(?:\s|$)/i.test(
+        text,
+      );
     const cutoff = control && this.telegram ? Math.floor(this.since / 1000) * 1000 : this.since;
     if (sent < cutoff) return control ? undefined : { title: text };
+    const example = examples.find((item) => cmd === '!example ' + item.id);
+    if (example) {
+      this.example = example;
+      return;
+    }
     if (cmd === '!check' || cmd === '!voice check') {
       this.checkSent = Math.max(this.checkSent ?? 0, sent);
       if (cmd === '!voice check') this.voice = true;
@@ -126,8 +136,7 @@ export class ChatBatch {
       this.notes.push('Saved without a deadline. Use every day or every weekday at HH:MM in India.');
     const parsed = duration.exec(text);
     if (parsed) {
-      const minutes =
-        Number(parsed[1]) * ({ minute: 1, hour: 60, day: 1440 }[parsed[2].toLowerCase()] ?? 0);
+      const minutes = Number(parsed[1]) * ({ minute: 1, hour: 60, day: 1440 }[parsed[2].toLowerCase()] ?? 0);
       if (minutes <= 43200 && parsed[3].trim())
         return { title: parsed[3].trim(), due: Math.trunc(sent) + minutes * 60000 };
     }
@@ -140,6 +149,14 @@ export class ChatBatch {
     if (task.created >= this.since) this.notes.push(line(task));
   }
   summary(at: number, count: number, partial = false): Reply | undefined {
+    if (this.example) {
+      const { id, title, csv, speech } = this.example;
+      const report = check(csv);
+      const text = ['Example · ' + title, report.message, report.formula, speech].filter(Boolean).join('\n');
+      if (!this.requested && this.checkSent === undefined) return { example: id, voice: true, speech, text };
+      this.notes.unshift(text);
+      this.requested = true;
+    }
     if (!this.requested)
       return this.checkSent === undefined
         ? undefined

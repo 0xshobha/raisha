@@ -10,6 +10,7 @@ const types: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.webp': 'image/webp',
+  '.ogg': 'audio/ogg',
   '.mp3': 'audio/mpeg',
   '.png': 'image/png',
 };

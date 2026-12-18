@@ -4,6 +4,7 @@ const rules = [60, 100, 1000, 3600, 60000].flatMap((divisor) =>
     run: (input: number) => Math[round](input / divisor),
   })),
 );
+rules.push({ formula: 'input * 1000', run: (input) => input * 1000 });
 export function check(csv: string) {
   const lines = csv.trim().split(/\r?\n/);
   if (lines.length < 3 || lines.length > 50)
@@ -25,9 +26,17 @@ export function check(csv: string) {
   if (!matches.length)
     return { failures, message: 'No supported conversion fits these examples. Check the units.' };
   if (matches.length > 1) {
-    const probe = Array.from({ length: 100 }, (_, i) => i + 1)
-      .concat([500, 1800, 30000, 60001])
-      .find((n) => !seen.has(n) && new Set(matches.map((rule) => rule.run(n))).size > 1);
+    const probe = [
+      1,
+      30,
+      50,
+      150,
+      500,
+      1800,
+      30000,
+      60001,
+      ...Array.from({ length: 100 }, (_, i) => i + 1),
+    ].find((n) => !seen.has(n) && new Set(matches.map((rule) => rule.run(n))).size > 1);
     return {
       failures,
       message:

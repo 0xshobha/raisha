@@ -482,3 +482,80 @@ audio {
     grid-template-columns: 1fr;
   }
 }
+.scenarios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0;
+}
+.scenarios button {
+  padding: 10px 18px;
+  border: var(--edge);
+  background: white;
+  border-radius: 30px;
+  min-height: 44px;
+}
+.scenarios [aria-pressed='true'] {
+  background: var(--gold);
+  box-shadow: 2px 3px var(--ink);
+}
+#contract h3 {
+  font:
+    650 clamp(22px, 2.3vw, 34px)/1.15 Fraunces,
+    serif;
+  margin: 1em 0 0.3em;
+}
+#contract .workbench {
+  margin-top: 1rem;
+}
+.answer .listen audio {
+  width: 100%;
+  max-width: 360px;
+  display: block;
+}
+.answer .listen details {
+  margin: 8px 0;
+  font-size: 0.9rem;
+}
+.answer p {
+  font-size: 1.05rem;
+  margin: 0.6rem 0;
+}
+.answer div code {
+  display: inline;
+}
+#contract {
+  padding-top: 24px;
+  scroll-margin-top: 0;
+}
+#contract h2 {
+  font-size: clamp(32px, 4vw, 52px);
+  max-width: 100%;
+  margin: 0.2em 0;
+}
+#contract h3 {
+  margin-top: 0;
+}
+#contract .answer > code {
+  font-size: 1.35rem;
+  margin: 0.45em 0;
+  color: #045834;
+  font-weight: bold;
+}
+#contract .answer strong {
+  font:
+    650 1.7rem Fraunces,
+    serif;
+}
+#contract .answer {
+  padding: 22px;
+}
+#contract .actions {
+  margin-top: 16px;
+}
+#contract .answer a {
+  margin: 4px 0;
+}
+#contract .answer p {
+  line-height: 1.4;
+}
