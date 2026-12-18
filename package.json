@@ -11,6 +11,7 @@
     "test": "tsx --test tests/*.test.ts",
     "build": "vite build",
     "start": "tsx src/server.ts",
+    "serve:site": "node service/server.ts",
     "shift": "tsx src/cli.ts",
     "build:site": "node runs/verify.mjs && vite build && vite build showcase && tsx showcase/export.ts"
   },

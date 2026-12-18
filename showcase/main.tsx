@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { RaishaMark } from '../src/RaishaMark.tsx';
 import { Desk } from './Desk';
+import { Contract } from './Contract';
 import { cases } from '../sample/cases.json';
 import { estimateMinutes } from '../sample/estimate.mjs';
 import transcript from './brief.txt?raw';
@@ -83,3 +84,4 @@ audio.onplaying = () => {
 audio.onpause = () => {
   listen.textContent = audio.ended ? '▶  Replay brief' : '▶  Resume brief';
 };
+createRoot(document.getElementById('lab')!).render(<Contract />);

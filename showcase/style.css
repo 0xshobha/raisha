@@ -436,3 +436,49 @@ audio {
     transition: none;
   }
 }
+.workbench {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem;
+  margin-top: 2rem;
+}
+.workbench > * {
+  min-width: 0;
+}
+.workbench textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font: 18px/1.55 monospace;
+  padding: 1rem;
+  border: var(--edge);
+  border-radius: 12px;
+  background: white;
+  margin: 0.6rem 0;
+  resize: vertical;
+}
+.workbench label,
+.answer strong {
+  font-weight: 750;
+  font-size: 1.15rem;
+}
+.answer {
+  background: #fffdf6;
+  border: var(--edge);
+  border-radius: 16px;
+  padding: clamp(16px, 3vw, 36px);
+  box-shadow: 5px 5px var(--ink);
+}
+.answer > code,
+.answer a {
+  display: block;
+  margin: 1rem 0;
+}
+.workbench .actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 800px) {
+  .workbench {
+    grid-template-columns: 1fr;
+  }
+}

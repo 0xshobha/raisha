@@ -14,6 +14,14 @@ Run `node runs/verify.mjs` with Node 24 to replay the regression and check the r
 
 With a copy of `review.html`, open it directly in a browser. The saved sample includes the diff, measurements, audio and transcript. No login or worker is needed. To create the file from the included record, run `pnpm build:site` after installing dependencies and open `showcase/dist/review.html`.
 
+## Check your own numbers
+
+After `pnpm install --frozen-lockfile` and `pnpm build:site`, run `pnpm serve:site` with Node 24. Open [Your data](http://127.0.0.1:47895/#contract). Enter 3–50 rows of nonnegative integers in the order `input,expected,observed`. The last row tests the proposed rule. When several rules fit, try the suggested boundary input.
+
+The service checks 15 rounding and division rules without a model or credentials. It processes up to 2 KB per request in memory. Use public examples only. Download the test and run `node conversion.test.mjs --original` to replay the observations, then `node conversion.test.mjs` to test the formula. It never runs uploaded code.
+
+For hosting, set `PORT` on the isolated service and start `node service/server.ts`. Only the built showcase and the numeric checker belong on the public host. Keep the personal server, its files and provider keys on your machine.
+
 ![Command center with the recorded sample and an idle, isolated worker](docs/command-center.jpg)
 
 ## How a repair works
