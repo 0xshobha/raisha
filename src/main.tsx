@@ -1,3 +1,5 @@
+import sampleReview from './sample-review.json';
+import { destinations, Operations, useHeartbeat } from './Operations.tsx';
 import type { Replay } from './replay.ts';
 import { useState, useRef, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -80,6 +82,17 @@ function AuditView({ d }: { d: Workspace }) {
             </button>
           </div>
           <h2>{a.tested.toLocaleString()} inputs checked</h2>
+          <p>
+            Run <code>{a.session}</code> ·{' '}
+            {a.status === 'complete'
+              ? 'Recorded finish · verify replay separately'
+              : 'Partial · ' + (29 - a.passes) + ' batches outstanding'}
+          </p>
+          <p>
+            Start {a.started} · {a.status === 'complete' ? 'End' : 'Last event'} {a.last} ·{' '}
+            {Math.floor((Date.parse(a.last) - Date.parse(a.started)) / 60000)} min recorded
+          </p>
+          {a.reason && <p>{a.reason}</p>}
           <progress aria-label="Completed audit batches" value={a.passes} max="29" />
           <p>
             {a.passes} of 29 batches · {a.originalMisses.toLocaleString()} original failures ·{' '}
@@ -206,19 +219,25 @@ function App() {
     const trigger = navTrigger.current;
     return () => trigger?.focus();
   }, [drawer, narrow]);
+  const [stale, markStale] = useState(false);
+  const health = useHeartbeat(Boolean(d?.active.length || d?.audits.some((a) => a.status === 'running')));
   const request = useRef(0);
   async function refresh() {
     const n = ++request.current;
     try {
-      const r = await fetch('/api/shifts', { cache: 'no-store' });
+      const r = await fetch('/api/shifts', { cache: 'no-store', signal: AbortSignal.timeout(12000) });
       if (!r.ok) throw Error();
       const data: Workspace = await r.json();
       if (request.current !== n) return;
+      markStale(false);
       set(data);
       fail('');
-      if (!getPage()) location.replace('#today');
+      if (!getPage()) location.replace('#center');
     } catch {
-      if (n === request.current) fail('Cannot reach the local worker. Check the server and retry.');
+      if (n === request.current) {
+        markStale(true);
+        fail('Cannot refresh missions. Cached data may be stale.');
+      }
     }
   }
   useEffect(() => {
@@ -381,7 +400,30 @@ function App() {
           )}
         </div>
         <nav>
-          <button type="button" onClick={() => go('today')} className={personal ? 'on' : ''}>
+          {Object.entries(destinations).map(([path, title]) => (
+            <button
+              key={path}
+              className={page === path ? 'on' : ''}
+              onClick={() => {
+                if (path === 'missions') {
+                  select('Inbox');
+                  search('');
+                }
+                go(path);
+                open(false);
+              }}
+            >
+              {title}
+            </button>
+          ))}
+          <button onClick={() => go('connections')} className={page === 'connections' ? 'on' : ''}>
+            Connections
+          </button>
+          <button
+            type="button"
+            onClick={() => go('today')}
+            className={personal && page !== 'connections' ? 'on' : ''}
+          >
             <CalendarDays />
             Personal agenda
           </button>
@@ -395,9 +437,11 @@ function App() {
           ).map(([f, Icon]) => (
             <button
               key={f}
-              className={filter === f && !personal && page !== 'audit' && page !== 'setup' ? 'on' : ''}
+              className={filter === f && page === 'missions' ? 'on' : ''}
               onClick={() => {
                 select(f);
+                go('missions');
+                open(false);
                 search('');
               }}
             >
@@ -447,11 +491,11 @@ function App() {
         <footer>
           <button onClick={() => go('setup')}>
             <Settings2 />
-            Workspace
+            Settings
           </button>
           <div className="local">
-            <i className="dot" />
-            Local worker
+            <Activity /> {stale ? 'Stale' : health.status} ·{' '}
+            {health.beat ? new Date(health.beat).toLocaleTimeString() : 'No heartbeat'}
           </div>
         </footer>
       </aside>
@@ -472,19 +516,21 @@ function App() {
             {personal ? 'Personal' : 'Shifts'} <ChevronRight />
           </span>
           <strong>
-            {personal
-              ? page === 'today'
-                ? 'Agenda'
-                : page === 'routines'
-                  ? 'Routines'
-                  : 'Connections'
-              : create
-                ? 'New shift'
-                : page === 'audit'
-                  ? 'Overnight audit'
-                  : page === 'setup'
-                    ? 'Workspace'
-                    : (shift?.source ?? 'Review')}
+            {Object.hasOwn(destinations, page)
+              ? destinations[page]
+              : personal
+                ? page === 'today'
+                  ? 'Agenda'
+                  : page === 'routines'
+                    ? 'Routines'
+                    : 'Connections'
+                : create
+                  ? 'New shift'
+                  : page === 'audit'
+                    ? 'Overnight audit'
+                    : page === 'setup'
+                      ? 'Workspace'
+                      : (shift?.source ?? 'Review')}
           </strong>
           <div className="spacer" />
           {shift && m && (
@@ -548,15 +594,34 @@ function App() {
           </div>
         )}
         <main>
-          {personal ? (
-            <Daybook page={page} d={d} go={go} />
+          {Object.hasOwn(destinations, page) ? (
+            <Operations {...{ d, page, matches, filter, health, stale }} />
+          ) : personal ? (
+            <Daybook
+              page={page}
+              d={d}
+              go={go}
+              healthy={!stale && (health.status === 'Running' || health.status === 'Idle')}
+            />
           ) : create ? (
             <section className="page">
               <h1>{parent ? 'Follow-up shift' : 'New shift'}</h1>
               <Composer key={page} data={d} parent={parent} start={(v) => update('', v)} busy={busy} />
             </section>
           ) : page === 'setup' ? (
-            <Setup d={d} />
+            <>
+              <Setup d={d} />
+              <div className="page">
+                <a className="sample-link" href="?sample">
+                  View sample release review →
+                </a>
+                <p>
+                  Install Node 24, pnpm 10, Bubblewrap and FFmpeg on Linux. Start with sample checks before
+                  enabling providers.
+                </p>
+                <a href="https://github.com/0xshobha/raisha#run-locally">Setup instructions ↗</a>
+              </div>
+            </>
           ) : page === 'audit' ? (
             <AuditView d={d} />
           ) : shift && m ? (
@@ -588,7 +653,7 @@ function SavedReview({ shift: s, audio, exported }: Replay) {
           </span>
           Raisha
         </div>
-        <strong>Saved review</strong>
+        <strong>Saved sample</strong>
         <div className="spacer" />
         <span className="crumb">{stamp(exported)} · Read only</span>
         <button
@@ -608,5 +673,11 @@ function SavedReview({ shift: s, audio, exported }: Replay) {
 }
 const saved = document.getElementById('raisha-record');
 createRoot(document.getElementById('root')!).render(
-  saved ? <SavedReview {...JSON.parse(saved.textContent!)} /> : <App />,
+  saved ? (
+    <SavedReview {...JSON.parse(saved.textContent!)} />
+  ) : location.search === '?sample' ? (
+    <SavedReview {...(sampleReview as Replay)} />
+  ) : (
+    <App />
+  ),
 );

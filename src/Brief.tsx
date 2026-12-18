@@ -1,3 +1,4 @@
+import trace from './sample-restart.json';
 import { unconfirmed } from './recovery.ts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -102,7 +103,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
   }, [edit]);
   const [q, ask] = useState('');
   const [result, reply] = useState<ReturnType<typeof answer>>();
-  const [transcript, read] = useState(false);
+  const [transcript, read] = useState(Boolean(audio));
   const running = ['running', 'queued'].includes(s.state),
     active = d?.active.includes(s.id);
   const uncertain = unconfirmed(s);
@@ -128,6 +129,27 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
   const gateOK = !s.invalid && gate?.state === 'passed';
   const audit = d?.audits.find((a) => a.id === s.id);
   const sample = s.sample !== false;
+  const measured =
+    s.sample === true &&
+    s.source === 'estimate.mjs' &&
+    !!s.patch &&
+    !s.invalid &&
+    hasReview &&
+    checkOK &&
+    highlighted?.input === 1800 &&
+    highlighted.actual === 1800 &&
+    changed?.actual === 30;
+  const start = trace[0],
+    kill = trace.find((row) => row.action === 'SIGKILL'),
+    restart = trace.at(-1);
+  const matched =
+    measured &&
+    start.id === s.id &&
+    trace.some((row) => row.revision === s.revision) &&
+    kill?.hash === s.hash &&
+    restart?.hash === s.hash &&
+    patchCount === 1 &&
+    resumes === 1;
   const badge = running
     ? active
       ? 'In progress'
@@ -180,6 +202,51 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
   ];
   return (
     <>
+      {measured && (
+        <section className="verdict">
+          <span>Delivery estimate · 1,800 seconds</span>
+          <h2>
+            1,800 min observed <wbr />→ 30 min expected
+          </h2>
+          <strong>
+            {!gate && s.state === 'held'
+              ? 'On hold · local checks passed · patch quality check unverified'
+              : readout}
+          </strong>
+          <p>
+            Regression failed on the original and passed on the proposal. {passed}/{after.length} checks
+            passed.
+          </p>
+          <p>Legacy client unchanged · unit undocumented</p>
+          {matched && (
+            <details>
+              <summary>Restart evidence · one patch</summary>
+              <p>
+                Short rehearsal only · run {s.id} · base {s.revision?.slice(0, 7)}
+              </p>
+              <p>
+                Omega investigator → verification → reviewer. Stopped at {kill?.at} during{' '}
+                {kill?.checkpoint?.join(', ')}. Restart recorded at {restart?.at}.
+              </p>
+              <p>
+                PID {start.pid} → {restart?.pid} · same patch hash · {restart?.counts?.patch} patch ·{' '}
+                {resumes} resume
+              </p>
+              <code>{s.hash}</code>
+              <p>
+                <a href="https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c">
+                  Historical main 03ad899
+                </a>{' '}
+                passed Sonar way on December 17. Submission main unverified. Check the{' '}
+                <a href="https://sonarcloud.io/summary/overall?id=0xshobha_raisha&amp;branch=main">
+                  exact revision
+                </a>{' '}
+                separately.
+              </p>
+            </details>
+          )}
+        </section>
+      )}
       <div className="heading">
         <div className="titleLine">
           {edit && update ? (
@@ -413,7 +480,8 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                 </button>
               )}
               <section className="ask">
-                <h2>Ask about this shift</h2>
+                <h2>Search recorded evidence</h2>
+                <p>Rule-based answers from this shift. Model notes are separate.</p>
                 <div className="chips">
                   {['Why is this held?', 'What changed?', 'Did it restart?'].map((x) => (
                     <button key={x} onClick={() => send(x)}>
@@ -445,6 +513,9 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                 {result && (
                   <div role="status">
                     <p>{result.message}</p>
+                    <small>
+                      Source · {result.tab} · {s.id}
+                    </small>
                     {hasReview && !audio && (
                       <div className="spoken">
                         <Player key={q} id={s.id} question={q} />
@@ -526,6 +597,21 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                 <code>{s.hash}</code>
               </details>
             )}
+            {update &&
+              running &&
+              active &&
+              s.mode !== 'local' &&
+              !s.intent &&
+              !s.assessment &&
+              !s.events.some((e) => e.step === 'workflow_verify') && (
+                <button
+                  disabled={busy}
+                  className="outlined wide"
+                  onClick={() => update('pause', {}, 'Pause requested before verification')}
+                >
+                  Pause before verification
+                </button>
+              )}
             {update && running && active && s.mode === 'repair' && !s.intent && (
               <button
                 className="primary"
@@ -541,7 +627,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                 Stop shift
               </button>
             )}
-            {update && !active && (running || s.state === 'failed') && (
+            {update && !active && (running || s.state === 'failed' || s.state === 'paused') && (
               <button
                 className="primary"
                 disabled={busy}

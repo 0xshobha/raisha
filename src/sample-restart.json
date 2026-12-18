@@ -1,0 +1,96 @@
+[
+  {
+    "at": "2026-12-17T16:47:35.783428+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "pid": 1578437,
+    "action": "start"
+  },
+  {
+    "at": "2026-12-17T16:47:35.783909+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "scope"
+  },
+  {
+    "at": "2026-12-17T16:47:35.804494+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "start"
+  },
+  {
+    "at": "2026-12-17T16:47:35.845889+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "baseline"
+  },
+  {
+    "at": "2026-12-17T16:47:36.650998+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "gate"
+  },
+  {
+    "at": "2026-12-17T16:47:36.671749+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "workflow_input"
+  },
+  {
+    "at": "2026-12-17T16:47:36.692405+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "workflow_inspect"
+  },
+  {
+    "at": "2026-12-17T16:47:38.106660+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "workflow_verify"
+  },
+  {
+    "at": "2026-12-17T16:47:38.147495+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "intent"
+  },
+  {
+    "at": "2026-12-17T16:47:46.777583+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "patch"
+  },
+  {
+    "at": "2026-12-17T16:47:47.084256+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "workflow_verify"
+  },
+  {
+    "at": "2026-12-17T16:47:47.104891+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "step": "workflow_review"
+  },
+  {
+    "at": "2026-12-17T16:47:47.144915+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "action": "SIGKILL",
+    "return": -9,
+    "checkpoint": ["review"],
+    "hash": "4296a49bd39be8ba95d761a7a827193a7cd5328ad5756b804e396d659b66b3f2"
+  },
+  {
+    "at": "2026-12-17T16:47:51.900806+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "revision": "f61cbb621302a1daafc84ffdeba9e80196aecb96",
+    "base": "passed",
+    "afterMisses": 0,
+    "red": true,
+    "green": true
+  },
+  {
+    "at": "2026-12-17T16:47:51.900960+00:00",
+    "id": "6f1cbc38f8171bd4",
+    "action": "restart",
+    "pid": 1578884,
+    "state": "held",
+    "hash": "4296a49bd39be8ba95d761a7a827193a7cd5328ad5756b804e396d659b66b3f2",
+    "review": true,
+    "counts": {
+      "patch": 1,
+      "intent": 1,
+      "resume": 1,
+      "baseline": 1,
+      "after": 1
+    }
+  }
+]

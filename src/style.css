@@ -1579,3 +1579,224 @@ button.file-header {
     font-size: 11px;
   }
 }
+
+.verdict {
+  border-left: 5px solid #b46913;
+  padding: 6px clamp(12px, 2vw, 26px);
+  margin: 12px 0 22px;
+  overflow-wrap: anywhere;
+}
+.verdict h2 {
+  font-size: clamp(28px, 3.5vw, 49px);
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+  margin: 10px 0 16px;
+  text-wrap: balance;
+}
+.verdict strong {
+  font-size: clamp(18px, 1.8vw, 24px);
+  line-height: 1.35;
+}
+.verdict p,
+.verdict summary,
+.freshness {
+  font-size: 16px;
+  line-height: 1.45;
+  margin: 8px 0;
+}
+.verdict summary,
+.freshness summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.saved .verdict + .heading {
+  display: none;
+}
+.sample-link {
+  display: inline-block;
+  font-size: 17px;
+  font-weight: 650;
+  padding: 12px 0;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.audit {
+  overflow-wrap: anywhere;
+}
+aside {
+  overflow-y: auto;
+}
+aside > * {
+  flex-shrink: 0;
+}
+aside nav {
+  gap: 0;
+  padding-bottom: 7px;
+}
+aside nav button {
+  padding-block: 7px;
+}
+aside .history {
+  min-height: 68px;
+}
+.work:has(.ops) {
+  min-height: 100vh;
+  background: #101827;
+  color: #eef3fd;
+}
+.work:has(.ops) .topbar {
+  background: #101827;
+  color: #eef3fd;
+  border-color: #354256;
+}
+.work:has(.ops) .topbar button,
+.work:has(.ops) .crumb {
+  color: #d1d9ea;
+}
+.shell:has(.ops) aside {
+  background: #141f31;
+  border-color: #344056;
+  color: #fff;
+}
+.shell:has(.ops) aside :is(button, small, .local, .sectionLabel, .itemTitle, .brand) {
+  color: #c8d4e6;
+}
+.shell:has(.ops) aside button:is(:hover, .on) {
+  background: #2a3b56;
+  color: white;
+}
+.shell:has(.ops) aside .primary {
+  background: #f4b960;
+  color: #101827;
+}
+.shell:has(.ops) .finder {
+  background: #1b2638;
+  border-color: #435575;
+}
+.shell:has(.ops) .finder input {
+  color: inherit;
+  background: none;
+}
+.shell:has(.ops) .finder input::placeholder {
+  color: #ccd6e4;
+}
+.ops {
+  max-width: 1060px;
+  margin: auto;
+  padding: 10px 0 80px;
+  overflow-wrap: anywhere;
+}
+.ops :is(a, summary) {
+  color: #f4bf72;
+  font-weight: 600;
+  min-height: 40px;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+.ops :is(a, summary):hover {
+  text-decoration: underline;
+}
+.ops :focus-visible {
+  outline: 3px solid #f4b960;
+  outline-offset: 3px;
+}
+.ops-head,
+.ops-head span,
+.ops-trace,
+.ops-row,
+.ops-links,
+.ops-focus div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.ops-head,
+.ops p,
+.ops-row span {
+  color: #c3cfe0;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.ops-head span {
+  gap: 7px;
+}
+.ops-focus {
+  margin: 24px 0;
+  padding: clamp(19px, 4vw, 48px);
+  background: #1b2638;
+  border-top: 3px solid #f4b960;
+  border-radius: 5px 5px 17px 17px;
+}
+.ops-focus small {
+  font: 14px var(--mono);
+  color: #f4bf72;
+}
+.ops-focus h1 {
+  color: #fff;
+  font-size: clamp(30px, 3.7vw, 54px);
+  line-height: 1.12;
+  letter-spacing: -0.05em;
+  margin: 18px 0;
+  text-wrap: balance;
+  max-width: 27ch;
+}
+.ops-focus p {
+  font-size: 17px;
+}
+.ops-focus div {
+  justify-content: start;
+  margin-top: 26px;
+}
+.ops-focus div a:first-child {
+  color: #151b2c;
+  background: #f4b960;
+  padding: 12px 17px;
+  border-radius: 8px;
+}
+.ops h2 {
+  font-size: 21px;
+  color: #edf3ff;
+  margin: 20px 0 10px;
+}
+.ops .ops-row {
+  display: flex;
+  padding: 16px 0;
+  border-bottom: 1px solid #394760;
+  color: white;
+  gap: 4px;
+}
+.ops-links {
+  justify-content: start;
+  margin-top: 24px;
+  gap: 22px;
+}
+.ops details {
+  padding: 10px 0;
+  border-bottom: 1px solid #394760;
+}
+@media (max-width: 510px) {
+  .work:has(.ops) .topbar strong {
+    display: block;
+    font-size: 15px;
+  }
+  .work:has(.ops) .smallBrand {
+    display: none;
+  }
+  .ops-links {
+    gap: 8px;
+  }
+  .ops-focus div a {
+    font-size: 14px;
+  }
+}
+.verdict p a {
+  display: inline;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 0;
+}

@@ -19,7 +19,7 @@ export function belongs(step: string, group: string) {
     );
   return true;
 }
-const eventNames: Record<string, string> = {
+export const eventNames: Record<string, string> = {
   workflow_inspect: 'Investigator',
   workflow_review: 'Reviewer',
   workflow_verify: 'Verification',

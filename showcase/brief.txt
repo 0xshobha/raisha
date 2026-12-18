@@ -1,0 +1,1 @@
+Local checks passed. The patch needs a cloud review. For 1800 seconds, the original returned 1800. We expected 30. The proposal returned 30. 7 of 7 contract checks passed. The new test failed on the original and passed on the proposal. The legacy client was left alone because its unit is undocumented. Keep the patch on hold until its SonarQube check passes.

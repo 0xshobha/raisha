@@ -1,8 +1,39 @@
 # Raisha
 
-Raisha keeps a personal agenda alongside a release review. Leave one numerical bug with the worker. In the morning, listen to the next three tasks, open the tested diff and decide whether to keep it.
+Wake up to a tested patch you can review. Raisha checks one trusted numerical module overnight. You decide what ships.
 
-Try the included delivery sample. A client displays 1,800 minutes for a 30-minute trip. The original test checks zero, so it misses the bug. A second client has no documented unit. Raisha can propose a correction to the first file. It leaves the second one alone.
+**1,800 minutes observed → 30 minutes expected.** The sample delivery app displayed seconds as minutes. Its only test checked zero. The new regression failed on the original and passed on the proposal. All seven sample cases passed after the change. The legacy client stayed untouched because its unit was undocumented.
+
+**On hold** · Local checks passed. The proposal has no verified SonarQube result.
+
+[Open the local sample](http://127.0.0.1:4173/?sample) · [Restart records](runs/restart.md) · [Reproduce a restart](#interrupt-and-recover) · [Verify an unattended run](#overnight-check)
+
+With a copy of `review.html`, open it directly in a browser. The saved sample includes the diff, measurements, audio and transcript. No login or worker is needed. To create the file from the included record, run `pnpm build:site` after installing dependencies and open `showcase/dist/review.html`.
+
+![Command center with the recorded sample and an idle, isolated worker](docs/command-center.jpg)
+
+## How a repair works
+
+```mermaid
+flowchart TD
+  A[Freeze the module and measure the baseline] --> B[Omega investigator]
+  B --> C{Repair permitted and needed?}
+  C -->|Yes| D[Tirion edits an isolated copy]
+  D --> E[Check the diff and run the regression on both versions]
+  E -->|Optional single correction| D
+  E --> F[Omega reviewer]
+  C -->|No| F
+  F --> G{Local proof and exact patch gate passed?}
+  G -->|Missing or failed| H[Hold the patch]
+  G -->|Yes| I[Ready for human review]
+  H --> J[Written and spoken briefing]
+  I --> J
+  F -.->|Read only| J
+  classDef hold fill:#ffe6b8,color:#472907,stroke:#9b5f16
+  class H hold
+```
+
+Omega checkpoints the workflow. In the [short restart test](runs/restart.md), the worker resumed at review with the same patch. The [overnight audit](#overnight-check) needs its own continuous log. The [historical main check](https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c) covers only that revision. Check [SonarQube](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) against the exact main SHA you are reviewing.
 
 ## Run locally
 
@@ -16,7 +47,7 @@ pnpm build
 pnpm start
 ```
 
-Open [the local app](http://127.0.0.1:4173), choose **New shift**, keep **Local checks** selected and start. The authored sample should show five failing cases and two passing cases. This path uses no model. The server binds to loopback and loads the built files into memory at startup. Restart it after rebuilding the UI. Use it on a trusted single-user machine.
+Open [the local app](http://127.0.0.1:4173), choose **New shift**, keep **Sample checks · no AI** selected and start. The authored sample should show five failing cases and two passing cases. This path uses no model. The server binds to loopback and loads the built files into memory at startup. Restart it after rebuilding the UI. Use it on a trusted single-user machine.
 
 For agent runs, supply a Gemini credential through your environment or secret manager. Install [Tirion](https://www.tirioncode.com/) for repair mode. Development used Tirion 0.5.0.983. The example configuration contains no credential.
 
@@ -30,6 +61,24 @@ pnpm start
 ```
 
 Choose **Investigate** for an Omega review or **Propose a fix** for a local proposal. Both send the question, contract and measurements to the configured model. Tirion runs in a temporary Linux environment. Its project directory contains only the candidate copy, with an empty home and the included Google configuration. The provider needs network access. Tests run separately without a network. Provider usage may incur charges. Use only small, trusted, authorized inputs without secrets.
+
+## Check a SonarQube finding
+
+Set `SONAR_PROJECT_KEY` for the repository that owns the tracked module. The local base must match the latest analysis on main. Run `pnpm shift findings` to rank open bugs and code smells in that file by severity and line. The first page covers up to 100 results. A changed analysis stops selection.
+
+Use `pnpm shift finding <key> local` to measure the contract without a model. Replace `local` with `inspect` for Omega or `repair` to permit Tirion. Only the rule, line and finding identifier enter the question. A finding alone cannot authorize an edit. The original must fail a documented case. Confirm closure separately after a new analysis.
+
+**Pause before verification** requests a stop at a safe boundary before the first edit. Resume continues from saved work. Use **Switch to read only** to withdraw edit permission before repair starts. For a different objective, start a follow-up with a new permission decision.
+
+## Optional personal workspace
+
+| Source | Opt-in input | Outbound limit |
+| --- | --- | --- |
+| Gmail | Recent starred subjects | No email sending |
+| Telegram | Owner’s private bot messages | Paired chat only |
+| Slack and Discord | Bounded private bot history | Paired conversation only |
+
+Connection status separates saved credentials, verification and import time. A scheduled feed is marked stale after two missed intervals since its last successful import. A saved briefing or test receipt does not prove the next delivery.
 
 ## Plan your day
 
@@ -114,20 +163,7 @@ By default, reminders appear in the local agenda. To receive counts in Telegram,
 
 The agenda database under `.raisha/personal` and the separate credential files rely on local file permissions. They are unencrypted. Use a trusted single-user host with disk protection. Keep these files, downloads and backups private. Do not expose this service through a public tunnel.
 
-## What happens on a shift
-
-```mermaid
-flowchart LR
-  A[Owner and scope] --> B[Frozen input and baseline]
-  B --> C[Omega investigator]
-  C --> D{Repair permitted and needed?}
-  D -- Yes --> E[Tirion in a separate copy]
-  E --> F[Diff and isolated regression checks]
-  D -- No --> G[Omega reviewer]
-  F -- One optional correction on failed local checks --> E
-  F --> G
-  G --> H[Measured briefing and owner decision]
-```
+## Repair boundaries
 
 **Switch to read only** withdraws repair permission before Tirion starts. Each repair may touch the configured module and add one regression test. Raisha checks the file list and diff, runs the test against the original, runs all tests on the proposal and compares measured outputs with the contract. Test processes run inside a read-only Bubblewrap mount without inherited credentials or network access. This is for trusted modules, not arbitrary hostile code.
 
@@ -158,6 +194,16 @@ The first command reports the REST allowance and lists open issues from the firs
 Use `pnpm shift triage` to check up to five pages of open issues within the reported REST allowance. A true `pageMayHaveMore` means the scan stopped on a full page. Pull requests count toward the page size but stay out of the queue.
 
 The queue places blocked issues last. Within each group it sorts by priority label (P0 through P3, then unmarked), bugs first at equal priority, then issue number. Matching titles after Unicode, case and whitespace normalization flag possible duplicates for human review. No title or body is printed. Each issue includes the latest linked shift among the 30 most recent local runs and whether its contract still matches. Review the link before starting work. Triage never starts a repair or changes labels.
+
+### Request a draft pull request
+
+Only use this for a GitHub issue mission after an owner has chosen **Keep for review**. The candidate must already exist on an approved `raisha/<name>` branch. This command sends a draft to GitHub and requires an explicit repository and commit confirmation.
+
+```sh
+pnpm shift draft <shift-id> <full-sha> raisha/<name> --approve-draft=<owner>/<repo>@<full-sha>
+```
+
+Raisha checks the candidate files, regression, exact SonarQube analysis, GitHub owner, issue, open drafts and both branch tips. It never pushes a branch or merges a pull request. If the response is uncertain, inspect GitHub before retrying. This path has been tested with controlled GitHub responses only.
 
 ## Review a result
 
@@ -262,4 +308,6 @@ Telegram receives the recorded voice briefing and caption. Slack receives a text
 
 ## Credits
 
-Built by Shobha Vashishtha. [Tirion](https://www.tirioncode.com/) was the primary coding tool for the worker, gate checks, UI and adapters. Codex assisted with planning, integration, corrections, tests, documentation and review. [Future AGI Omega](https://github.com/future-agi/omega) coordinates the investigator and reviewer with a verification tool and runs the separate personal planner. Gemini powers the investigator and reviewer and was used with Tirion. FFmpeg and Flite synthesize local speech. Inter and JetBrains Mono are served locally through Fontsource under their respective Open Font Licenses. Lucide supplies the interface icons. This project is licensed under [MIT](LICENSE).
+The [first repair implementation](https://github.com/0xshobha/raisha/commit/1c1aa98be56d3b4ca82206bd2649937ff13bcfa6) matches Tirion’s recorded file write byte for byte. That turn reached its request limit. Subsequent revisions changed the sandbox and checks.
+
+Built by Shobha Vashishtha. [Tirion](https://www.tirioncode.com/) was the primary coding tool for the worker, gate checks, UI and adapters. Codex assisted with planning, integrations, corrections, tests, documentation and review, and implemented the command center, sample site and finding intake. [Future AGI Omega](https://github.com/future-agi/omega) coordinates the investigator and reviewer with a verification tool and runs the separate personal planner. Gemini powers the investigator and reviewer and was used with Tirion. FFmpeg and Flite synthesize local speech. Inter and JetBrains Mono are served locally through Fontsource under their respective Open Font Licenses. Lucide supplies the interface icons. This project is licensed under [MIT](LICENSE).

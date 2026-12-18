@@ -1,0 +1,82 @@
+/// <reference types="vite/client" />
+import { createRoot } from 'react-dom/client';
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Desk } from './Desk';
+import { cases } from '../sample/cases.json';
+import { estimateMinutes } from '../sample/estimate.mjs';
+import transcript from './brief.txt?raw';
+
+function Checks() {
+  const [show, setShow] = useState(false);
+  const rows = show
+    ? cases.map(({ input, expected }) => ({
+        input,
+        expected,
+        before: estimateMinutes(input),
+        after: Math.ceil(input / 60),
+      }))
+    : [];
+  const passed = rows.filter((r) => r.expected === r.after).length;
+  return (
+    <>
+      {createPortal(<Desk passed={show && passed === cases.length} />, document.getElementById('scene')!)}
+      <button className="cta" onClick={() => setShow(!show)} aria-expanded={show}>
+        {show ? 'Reset comparison' : 'Run all seven tests'}
+      </button>
+      <p role="status">
+        {show &&
+          `Original failed ${rows.filter((r) => r.before !== r.expected).length} tests. Proposal passed ${passed} of ${rows.length}. Held for cloud review.`}
+      </p>
+      {show && (
+        <table>
+          <caption>Delivery estimate in minutes</caption>
+          <thead>
+            <tr>
+              <th>Seconds</th>
+              <th>Expected</th>
+              <th>Original</th>
+              <th>Proposal</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.input}>
+                <th>{r.input}</th>
+                <td>{r.expected}</td>
+                <td>
+                  {r.before} {r.before !== r.expected ? '✕' : '✓'}
+                </td>
+                <td>
+                  {r.after} {r.after === r.expected ? '✓' : '✕'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById('checks')!).render(<Checks />);
+document.querySelector('#transcript')!.textContent = transcript;
+const audio = document.querySelector('audio')!;
+const listen = document.querySelector<HTMLButtonElement>('#listen')!;
+listen.hidden = false;
+audio.hidden = true;
+listen.onclick = () => {
+  if (audio.paused)
+    audio.play().catch(() => {
+      audio.hidden = false;
+      listen.textContent = 'Audio unavailable. Read below';
+      document.querySelector('details')!.open = true;
+      location.hash = 'transcript';
+    });
+  else audio.pause();
+};
+audio.onplaying = () => {
+  listen.textContent = 'Ⅱ  Pause brief';
+};
+audio.onpause = () => {
+  listen.textContent = audio.ended ? '▶  Replay brief' : '▶  Resume brief';
+};

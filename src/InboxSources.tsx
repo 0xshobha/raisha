@@ -419,22 +419,30 @@ export function InboxSources({
               </strong>
               <small>
                 {configured
-                  ? job.error || job.check?.error
-                    ? 'Needs attention'
-                    : job.finished
-                      ? 'Last sync ' +
-                        new Date(job.finished).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) +
-                        ' IST'
-                      : job.check
-                        ? 'Checked'
-                        : feed === 'gmail'
-                          ? 'Mailbox linked'
-                          : 'Saved · unverified'
+                  ? !job.enabled
+                    ? 'Paused'
+                    : job.finished && now - job.finished > job.period * 120000
+                      ? 'Stale'
+                      : 'Scheduled'
                   : staged
                     ? 'Waiting for Google'
                     : 'Not connected'}
               </small>
             </div>
+            {configured && (
+              <p>
+                Saved ·{' '}
+                {job.error || job.check?.error
+                  ? 'Verification needs attention'
+                  : job.finished || job.check
+                    ? 'Verified'
+                    : 'Unverified'}{' '}
+                · Last import{' '}
+                {job.finished
+                  ? new Date(job.finished).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST'
+                  : 'not recorded'}
+              </p>
+            )}
             <p>{guides[feed]}</p>
             {configured && job.enabled && (
               <div className="routine-meta">
@@ -442,7 +450,7 @@ export function InboxSources({
                 {next && <span>{next}</span>}
               </div>
             )}
-            {configured && job.result && <p>Last import · {job.result}</p>}
+            {configured && job.result && <p>Import result · {job.result}</p>}
             {configured && job.check && !active && (
               <p role="status" className={job.check.error ? 'routine-error' : 'connection-ok'}>
                 {job.check.error || checked[feed]} ·{' '}

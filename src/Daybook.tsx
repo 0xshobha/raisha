@@ -488,8 +488,20 @@ function GoogleNotice({ page }: { page: string }) {
     </p>
   );
 }
-export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path: string) => void }) {
+export function Daybook({
+  page,
+  d,
+  go,
+  healthy,
+}: {
+  page: string;
+  d: Workspace;
+  go: (path: string) => void;
+  healthy: boolean;
+}) {
   const [view, set] = useState<AgendaView>();
+  const [refreshed, refreshTime] = useState(0);
+  const [stale, setStale] = useState(false);
   const [busy, working] = useState(false);
   const [error, fail] = useState('');
   const [locked, lock] = useState(false);
@@ -507,10 +519,15 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
     try {
       const response = await fetch('/api/agenda', {
         method: 'POST',
+        ...(body && 'action' in body && body.action === 'read'
+          ? { signal: AbortSignal.timeout(8000) }
+          : {}),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => {
+        throw new Error('Cannot reach the agenda. The response was unreadable.');
+      });
       if (request !== version.current) return false;
       if (response.status === 401 || data.locked) {
         set(undefined);
@@ -530,10 +547,13 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
         return true;
       }
       if (reading) fail((prev) => (prev.startsWith('Cannot reach') ? '' : prev));
+      refreshTime(Date.now());
+      setStale(false);
       set(data);
       lock(false);
       return true;
     } catch (e) {
+      if (request === version.current && body && 'action' in body && body.action === 'read') setStale(true);
       if (request === version.current)
         fail(
           e instanceof Error && !(e instanceof TypeError)
@@ -570,9 +590,19 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
     return () => clearTimeout(poll);
   }, [view, busy]);
   const sources = page.startsWith('connections');
-  const online = view && Date.now() - view.beat < 40000 && !error.startsWith('Cannot reach');
+  const online = view && !stale && healthy;
+  const latest =
+    view &&
+    Object.entries(view.jobs)
+      .filter(([, job]) => job.finished)
+      .sort((a, b) => (b[1].finished ?? 0) - (a[1].finished ?? 0))[0];
   return (
     <div className="daybook">
+      {page === 'today' && (
+        <a className="sample-link" href="?sample">
+          View sample release review →
+        </a>
+      )}
       <div className="day-heading">
         <div className="day-tabs">
           {Object.entries({ today: 'Today', routines: 'Routines', connections: 'Connections' }).map(
@@ -596,7 +626,7 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
             onClick={() => submit({ action: 'read' })}
           >
             {online ? <i className="dot" /> : <CloudOff />}
-            {online ? 'Worker active' : 'Check worker'}
+            {stale ? 'Stale · retry' : online ? 'Heartbeat current' : 'Check heartbeat'}
             <RefreshCw />
           </button>
         )}
@@ -605,6 +635,21 @@ export function Daybook({ page, d, go }: { page: string; d: Workspace; go: (path
         <p role="alert" className="alert">
           {error}
         </p>
+      )}
+      {view && (
+        <details className="freshness">
+          <summary>
+            {stale ? 'Stale data · refresh failed · ' : ''}Last refreshed{' '}
+            {new Date(refreshed).toLocaleTimeString()}
+          </summary>
+          <p>Worker heartbeat · {view.beat ? localTime(view.beat) : 'None recorded'}</p>
+          <p>
+            Latest completed job ·{' '}
+            {latest
+              ? names[latest[0] as keyof typeof names] + ' · ' + localTime(latest[1].finished!)
+              : 'None recorded'}
+          </p>
+        </details>
       )}
       {locked && missingVault ? (
         <p role="alert">

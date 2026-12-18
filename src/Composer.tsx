@@ -140,6 +140,10 @@ export function Composer({
         </div>
       )}
       <div className="field">
+        <p>
+          One trusted numerical module. Investigation uses Omega. A permitted repair uses Tirion in a
+          separate copy.
+        </p>
         <span id="modes-label">Permission</span>
         <div className="modes" role="group" aria-labelledby="modes-label">
           <button
@@ -149,7 +153,7 @@ export function Composer({
             onClick={() => setMode('local')}
             disabled={busy}
           >
-            Local checks
+            {data.sample ? 'Sample checks · no AI' : 'Local checks · no AI'}
           </button>
           <button
             type="button"

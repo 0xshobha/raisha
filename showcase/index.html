@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Raisha — Overnight code review and morning voice briefs</title>
+    <meta
+      name="description"
+      content="Raisha is a local AI agent for developers. Test a delivery-time fix, hear the morning briefing and see how an interrupted review resumed."
+    />
+    <meta name="theme-color" content="#10132c" />
+    <meta property="og:title" content="Raisha • Overnight code review" />
+    <meta
+      property="og:description"
+      content="Why does a 30-minute delivery take 1,800 minutes? Check the proposed fix in your browser."
+    />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "Raisha",
+        "programmingLanguage": "TypeScript",
+        "codeRepository": "https://github.com/0xshobha/raisha",
+        "description": "Local agent for overnight code review and morning voice briefings."
+      }
+    </script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#"
+        ><svg viewBox="0 0 40 36" aria-hidden="true">
+          <path fill="#ffbd89" d="M5 9Q20 -4 35 9L40 25L33 22Q32 34 20 34Q8 34 7 22L0 25Z" />
+          <rect x="9" y="11" width="22" height="15" rx="7" fill="#13152c" />
+          <path stroke="white" stroke-width="3" stroke-linecap="round" d="M16 17v3m8-3v3" /></svg
+        >Raisha</a
+      >
+      <nav>
+        <a href="#review">Run checks</a><a href="#recovery">Recovery</a
+        ><a href="https://github.com/0xshobha/raisha">GitHub ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div class="lead">
+          <small>✦ &nbsp; Your overnight code reviewer</small>
+          <h1>Wake up to a<br /><em>tested patch.</em></h1>
+          <p>Raisha checks one numerical module overnight. You review the fix before it ships.</p>
+          <div class="actions">
+            <a class="cta" href="./review.html">View sample release review →</a
+            ><button id="listen" hidden>▶ &nbsp; Hear the brief</button>
+          </div>
+          <audio controls preload="none" src="/brief.mp3" aria-label="Sample morning briefing"></audio>
+        </div>
+        <div id="scene" aria-hidden="true"></div>
+      </section>
+      <section id="review">
+        <small>01 &nbsp; / &nbsp; Sample checks · no AI</small>
+        <h2>A 30-minute trip takes 1,800 minutes?</h2>
+        <p>
+          The app displays seconds as minutes. The only existing test checked zero, where both answers
+          match. Run the original and proposed functions side by side in your browser.
+        </p>
+        <div class="code"><code>− return eta;</code><code>+ return Math.ceil(eta / 60);</code></div>
+        <div id="checks">
+          <a href="https://github.com/0xshobha/raisha/tree/main/sample">Read the sample on GitHub ↗</a>
+        </div>
+        <details>
+          <summary>Morning brief transcript</summary>
+          <p id="transcript">
+            <a href="https://github.com/0xshobha/raisha/blob/main/runs/restart.md">Read the transcript</a>
+          </p>
+        </details>
+      </section>
+      <section id="recovery">
+        <small>02 / Recorded restart</small>
+        <h2>One crash. One patch.</h2>
+        <p>Omega resumed at review. The patch stayed on hold for its cloud check.</p>
+        <a class="link" href="https://github.com/0xshobha/raisha/blob/main/runs/restart.md"
+          >Inspect the short restart logs ↗</a
+        >
+      </section>
+    </main>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

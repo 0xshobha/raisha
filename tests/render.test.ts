@@ -109,7 +109,7 @@ test('a follow-up cannot use a changed target and never inherits repair permissi
   assert.match(html, /source changed/);
   assert.match(html, /id="modes-label">Permission/);
   assert.match(html, /role="group" aria-labelledby="modes-label"/);
-  assert.match(html, /aria-pressed="true"[^>]*>Local checks/);
+  assert.match(html, /aria-pressed="true"[^>]*>Sample checks · no AI/);
   assert.match(html, /aria-pressed="false"[^>]*>Propose a fix/);
   assert.match(html, /disabled="">Start shift/);
 });
@@ -207,4 +207,46 @@ test('DM checks require a paired reply channel and show the active scope', () =>
   assert.match(render(), /Source changed/);
   view.paired = false;
   assert.doesNotMatch(render(), /Stop DM checks|Allow checks for this DM/);
+});
+
+import recorded from '../src/sample-review.json' with { type: 'json' };
+import trace from '../src/sample-restart.json' with { type: 'json' };
+
+test('the saved sample identifies the measured hold and only its matched restart', () => {
+  const s = structuredClone(recorded.shift) as Shift;
+  const screen = () =>
+    renderToStaticMarkup(createElement(Brief, { s, audio: 'audio', name: 'Saved review' }));
+  assert.ok(trace.every((row) => row.id === s.id));
+  assert.equal(trace.at(-1)?.counts?.patch, 1);
+  assert.equal(trace.at(-1)?.hash, s.hash);
+  assert.equal(trace.find((row) => row.action === 'SIGKILL')?.hash, s.hash);
+  assert.match(screen(), /1,800 min observed/);
+  assert.match(screen(), /On hold · local checks passed · patch quality check unverified/);
+  assert.match(screen(), /Restart evidence/);
+  s.revision = 'a'.repeat(40);
+  assert.doesNotMatch(screen(), /Restart evidence/);
+  s.invalid = true;
+  assert.doesNotMatch(screen(), /1,800 min observed/);
+});
+
+test('configured inboxes distinguish an old import from a saved credential or a pause', () => {
+  const view = inboxView();
+  const screen = () => inboxScreens(view)[0];
+  assert.match(screen(), /Unverified/);
+  const job = view.jobs.discord;
+  job.finished = Date.now() - 11 * 60000;
+  assert.match(screen(), /Stale/);
+  assert.match(screen(), /Verified/);
+  job.enabled = false;
+  assert.match(screen(), /Paused/);
+  job.error = 'Expired';
+  assert.match(screen(), /Verification needs attention/);
+});
+
+import { heartbeat } from '../src/Operations.tsx';
+test('active work does not imply a fresh worker', () => {
+  assert.equal(heartbeat(false, 100, true).status, 'Stalled');
+  assert.equal(heartbeat(true, 0, true).status, 'Stalled');
+  assert.equal(heartbeat(true, 100, false).status, 'Idle');
+  assert.equal(heartbeat(true, 100, true).status, 'Running');
 });
