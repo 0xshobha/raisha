@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 import { createServer, type ServerResponse, type IncomingMessage } from 'node:http';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
+import { qualityReader } from './quality.ts';
 import { check } from './check.ts';
 const types: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -34,12 +35,31 @@ async function review(req: IncomingMessage, res: ServerResponse) {
     send(400, { message: err instanceof Error ? err.message : 'Invalid rows.' });
   }
 }
-export function site(root: URL) {
+const publicFiles = new Set([
+  '/index.html',
+  '/review.html',
+  '/raisha.svg',
+  '/courier.webp',
+  '/hello.webp',
+  '/brief.mp3',
+  '/voices/delivery.ogg',
+  '/voices/billing.ogg',
+  '/voices/retry.ogg',
+  '/voices/pages.ogg',
+]);
+function published(path: string) {
+  return (
+    publicFiles.has(path) ||
+    /^\/assets\/(?:index-[\w-]+\.(?:js|css)|(?:inter|fraunces)-latin-wght-normal-[\w-]+\.woff2)$/.test(path)
+  );
+}
+export function site(root: URL, quality = qualityReader()) {
   const assets = new Map<string, Buffer>();
   for (const file of readdirSync(root, { recursive: true, withFileTypes: true })) {
     if (!file.isFile() || !Object.hasOwn(types, extname(file.name))) continue;
     const url = pathToFileURL(file.parentPath + '/' + file.name);
-    if (url.href.startsWith(root.href)) assets.set('/' + url.href.slice(root.href.length), readFileSync(url));
+    const path = '/' + url.href.slice(root.href.length);
+    if (url.href.startsWith(root.href) && published(path)) assets.set(path, readFileSync(url));
   }
   return createServer({ requestTimeout: 10000, headersTimeout: 8000 }, (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -51,6 +71,17 @@ export function site(root: URL) {
     );
     const path = req.url?.split('?')[0] || '/';
     if (path === '/api/check') return void review(req, res).catch(() => res.destroy());
+    if (path === '/api/quality') {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.method !== 'GET') return void res.writeHead(405).end();
+      return void quality().then(
+        (data) => res.end(JSON.stringify(data)),
+        () =>
+          res
+            .writeHead(503)
+            .end(JSON.stringify({ message: 'Analysis unavailable. Check again in 30 seconds.' })),
+      );
+    }
     const key = path === '/' ? '/index.html' : path;
     const data = assets.get(key);
     if (key === '/review.html')

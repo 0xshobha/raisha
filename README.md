@@ -8,11 +8,24 @@ Wake up to a tested patch you can review. Raisha checks one trusted numerical mo
 
 **On hold** · Local checks passed. The proposal has no verified SonarQube result.
 
-[View sample release review](runs/review.md) · [Restart records](runs/restart.md) · [Reproduce a restart](#interrupt-and-recover) · [Verify an unattended run](#overnight-check)
+[Try the hosted review](https://raisha.onrender.com/review.html) · [Read the recorded decision](runs/review.md) · [Restart records](runs/restart.md) · [Reproduce a restart](#interrupt-and-recover) · [Verify an unattended run](#overnight-check)
 
 Run `node runs/verify.mjs` with Node 24 to replay the regression and check the restart record offline. No install needed.
 
 With a copy of `review.html`, open it directly in a browser. The saved sample includes the diff, measurements, audio and transcript. No login or worker is needed. To create the file from the included record, run `pnpm build:site` after installing dependencies and open `showcase/dist/review.html`.
+
+## Four ways to check a release
+
+Open [Workflows](http://127.0.0.1:47895/#workflows) after starting the site below.
+
+| Question | What to try |
+|---|---|
+| Did the patch fix the bug? | Compare all seven delivery cases and inspect the recorded diff. |
+| Did a rerun hide a failure? | Paste CI rows as `revision,test,attempt,pass` or `revision,test,attempt,fail`. A pass on another revision stays separate. Export the grouped report. |
+| Was the patch written twice? | Inspect the recorded restart. Simulate an extra write to see why review would stop. The original trace stays intact. |
+| Which revision passed SonarQube? | Check the latest analyzed main SHA, gate conditions and project metrics. Missing coverage stays unreported. A failed refresh clears the result. |
+
+CI rows stay in the browser. The site reads only Raisha’s public SonarQube project, without credentials, and shares results for up to 30 seconds. These checks do not start a worker or approve a release.
 
 ## Check your own numbers
 
@@ -301,6 +314,12 @@ pnpm shift patch <id> ../proposal.patch
 Raisha replays the local checks and builds a repository-root patch in a temporary Git index. It verifies that applying the exported file reproduces exactly the proposed source and regression test. Your index, branch and working files stay untouched. The receipt lists the required base commit, the saved proposal hash and the exported file hash. The hashes differ because the web diff uses contract-relative paths. The patch contains source code. Inspect it before sharing.
 
 In a separate clean checkout at the reported base, run `git apply --check /path/to/proposal.patch` from the repository root. Review the changes before applying or committing them. This export does not check SonarQube or change a held decision.
+
+For local Node test coverage, run the command below from a clean checkout after installing dependencies. It writes `coverage/lcov.info` and an HTML report. Browser interactions are checked separately. This command does not upload results to SonarQube.
+
+```sh
+pnpm dlx c8@10.1.3 --all --include='src/**/*.ts' --include='src/**/*.tsx' --include='service/**/*.ts' --include='showcase/**/*.ts' --include='showcase/**/*.tsx' --reporter=text --reporter=lcov node --import tsx --test tests/*.test.ts
+```
 
 Set `SONAR_PROJECT_KEY` to the key of the project you are reviewing. For [this repository](https://sonarcloud.io/project/overview?id=0xshobha_raisha), use `0xshobha_raisha`. If authentication is required, supply `SONAR_TOKEN` outside the checkout. The base check compares the latest main analysis with the recorded source revision. A green base does not approve a patch. Use a direct child of the recorded base commit with exactly the proposed module and new regression test. Run `preflight` on that local commit to reproduce the results without contacting SonarQube. Once the branch has been analyzed, run `gate` with the same revision.
 

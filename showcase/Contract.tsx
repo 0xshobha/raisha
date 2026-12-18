@@ -39,8 +39,8 @@ export function Contract() {
   }
   return (
     <section id="contract">
-      <small>Conversion checks · no AI</small>
-      <h2>What fails at the boundary?</h2>
+      <small>Extra tool · numerical checks · no AI</small>
+      <h2>Test your own conversion rule</h2>
       <div className="scenarios" aria-label="Run an example" role="group">
         {examples.map((item, i) => (
           <button

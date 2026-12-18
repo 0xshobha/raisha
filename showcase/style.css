@@ -559,3 +559,76 @@ audio {
 #contract .answer p {
   line-height: 1.4;
 }
+#workflows {
+  padding: 32px 0;
+  min-height: 570px;
+}
+#workflows h2 {
+  max-width: none;
+  font-size: clamp(36px, 4vw, 55px);
+  margin: 14px 0;
+}
+#workflows h3 {
+  font:
+    700 clamp(28px, 3vw, 42px)/1.08 Fraunces,
+    serif;
+  letter-spacing: -0.04em;
+  margin: 12px 0;
+}
+#workflows .scenarios button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#workflows .answer {
+  align-self: start;
+  background: #fffdf6;
+  padding: 24px;
+}
+#workflows .answer strong a {
+  display: inline;
+}
+#workflows dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem 1rem;
+}
+#workflows dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px dashed #ac937a;
+}
+#workflows dd {
+  font-weight: bold;
+  margin: 0;
+}
+#workflows p {
+  font-size: 1.1rem;
+  margin: 12px 0;
+}
+#workflows .answer a {
+  margin: 12px 0 0;
+}
+@media (max-width: 1050px) {
+  #workflows dl {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 540px) {
+  #workflows .scenarios {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  #workflows .scenarios button {
+    font-size: 14px;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px;
+  }
+  #workflows textarea {
+    font-size: 14px;
+    padding: 8px;
+  }
+}

@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { RaishaMark } from '../src/RaishaMark.tsx';
 import { Desk } from './Desk';
 import { Contract } from './Contract';
+import { Workflows } from './Workflows';
 import { cases } from '../sample/cases.json';
 import { estimateMinutes } from '../sample/estimate.mjs';
 import { examples } from '../service/examples';
@@ -94,3 +95,4 @@ document.addEventListener(
   },
   true,
 );
+createRoot(document.getElementById('workflows')!).render(<Workflows />);
