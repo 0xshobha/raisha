@@ -1,5 +1,5 @@
 import { startupAction, unconfirmed } from './recovery.ts';
-import { freshBeat, watchdog } from './watchdog.ts';
+import { watchdog } from './watchdog.ts';
 import { InboxFault } from './inbox-fault.ts';
 import { Agenda, PlanLimit, AgendaFull, StaleTask } from './agenda.ts';
 import { goalInput } from './priority.ts';
@@ -416,9 +416,8 @@ export const server = createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/agenda') return await agendaPost(req, res, url.origin);
     if (method === 'GET' && pathname === '/connect/google') return await callback(req, res, url);
     if (method === 'GET' && pathname === '/api/health') {
-      const beat = agenda().heartbeat;
-      const ok = freshBeat(beat, Date.now());
-      return sendJson(res, ok ? 200 : 503, { ok, beat });
+      const health = agenda().health;
+      return sendJson(res, health.ok ? 200 : 503, health);
     }
     if (method === 'GET' && pathname === '/api/shifts') {
       return sendJson(res, 200, overview(list(), [...activeWorkers.keys()]));

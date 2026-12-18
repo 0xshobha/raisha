@@ -1,3 +1,4 @@
+import { freshBeat } from './watchdog.ts';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
@@ -355,6 +356,7 @@ export class Agenda {
   private readonly dir: string;
   private speaking = false;
   private beat = 0;
+  private lastTick = 0;
   private readonly active = new Map<string, AbortController>();
   private timer?: ReturnType<typeof setInterval>;
   private stopped = false;
@@ -363,6 +365,7 @@ export class Agenda {
     readonly vault = new Connections(),
     private readonly planner = plan,
     private readonly clock = Date.now,
+    private readonly monotonic = () => performance.now(),
   ) {
     const dir = join(home, 'personal');
     this.dir = dir;
@@ -439,6 +442,11 @@ export class Agenda {
   get heartbeat() {
     return this.beat;
   }
+  get health() {
+    const elapsed = this.monotonic();
+    const ageMs = this.lastTick ? Math.max(0, Math.floor(elapsed - this.lastTick)) : null;
+    return { ok: freshBeat(this.lastTick, elapsed), beat: this.beat, ageMs };
+  }
   needsPair() {
     return this.state().protected || Object.values(this.vault.status()).some(Boolean);
   }
@@ -451,6 +459,7 @@ export class Agenda {
     const state = this.state();
     const { tasks, history, jobs, alertChat, verifiedChat, previous } = state;
     const advice = jobs.plan;
+    const health = this.health;
     if (advice.result) {
       const at = this.clock();
       if (advice.error || advice.planBasis !== planBasis(state, at)) {
@@ -474,7 +483,7 @@ export class Agenda {
       tasks,
       history,
       jobs,
-      beat: this.beat,
+      beat: health.ok && health.ageMs !== null ? this.clock() - health.ageMs : 0,
       model: !!process.env.GEMINI_API_KEY,
       connected: this.vault.status(),
       olderGmail: paired && !!previous.gmail?.cursor,
@@ -1027,6 +1036,7 @@ export class Agenda {
   async tick() {
     if (this.stopped) return;
     const now = this.clock();
+    const started = this.monotonic();
     const snapshot = this.state();
     const due = (kind: Job) => {
       const job = snapshot.jobs[kind];
@@ -1058,14 +1068,19 @@ export class Agenda {
       due('check') ? this.run('check') : undefined,
       imports.length ? Promise.all(imports).then(() => (this.stopped ? undefined : daily())) : daily(),
     ]);
-    if (!this.stopped) this.beat = Math.max(this.beat, now);
+    // Keep the wall timestamp for display. A clock correction must neither
+    // freeze watchdog progress nor let a late, older tick renew it.
+    if (!this.stopped && started > this.lastTick) {
+      this.lastTick = started;
+      this.beat = now;
+    }
   }
   start(onProgress?: (beat: number, now: number) => Promise<void>) {
     if (this.timer) return;
     const pulse = () =>
       void this.tick()
         .then(() => {
-          if (!this.stopped) return onProgress?.(this.heartbeat, this.clock());
+          if (!this.stopped) return onProgress?.(this.lastTick, this.monotonic());
         })
         .catch(() => console.warn('Agenda unavailable. Retrying.'));
     this.timer = setInterval(pulse, 10000);

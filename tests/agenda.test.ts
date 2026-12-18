@@ -1614,3 +1614,70 @@ test('daily model quota survives reopening and blocks both planner actions witho
   await b.tick();
   assert.equal(count(), 2);
 });
+
+test('system clock adjustments cannot fake a stall or extend the scheduler heartbeat', async (t) => {
+  let wall = Date.parse('2026-12-18T08:32:00+05:30'),
+    elapsed = 500;
+  const app = new Agenda(
+    join(home, 'time-correction'),
+    new Connections(),
+    undefined,
+    () => wall,
+    () => elapsed,
+  );
+  t.after(() => app.close());
+  assert.deepEqual({ ...app.health }, { ok: false, beat: 0, ageMs: null });
+  const next = app.view().jobs.brief.next;
+  await app.tick();
+  const initial = wall;
+  wall -= 421;
+  elapsed += 200;
+  assert.deepEqual({ ...app.health }, { ok: true, beat: initial, ageMs: 200 });
+  assert.equal(app.view().beat, wall - 200);
+  wall -= 120000;
+  elapsed += 10000;
+  await app.tick();
+  assert.deepEqual({ ...app.health }, { ok: true, beat: wall, ageMs: 0 });
+  wall += 300000;
+  elapsed += 39999;
+  assert.equal(app.health.ok, true);
+  wall -= 300000;
+  elapsed++;
+  assert.equal(app.health.ok, false);
+  assert.equal(app.view().beat, 0);
+  assert.equal(app.view().jobs.brief.next, next);
+  const progress = Promise.withResolvers<number[]>();
+  app.start(async (beat, now) => progress.resolve([beat, now]));
+  assert.deepEqual(await progress.promise, [elapsed, elapsed]);
+  assert.equal(app.health.ok, true);
+});
+
+test('a late import finishing after a newer tick cannot reset the freshness timer', async (t) => {
+  let wall = Date.parse('2026-12-18T08:32:00+05:30'),
+    elapsed = 1000;
+  const vault = new Connections(join(home, 'late-tick-keys'));
+  vault.connect('discord', { owner: '123', channel: '456', token: 'test-only' }, '');
+  const app = new Agenda(
+    join(home, 'late-tick'),
+    vault,
+    undefined,
+    () => wall,
+    () => elapsed,
+  );
+  t.after(() => app.close());
+  const release = Promise.withResolvers<void>();
+  vault.poll = async () => {
+    await release.promise;
+    return { items: [], bound: 'test', cursor: '1' };
+  };
+  await app.apply(job('discord', 'enable'));
+  const early = app.tick();
+  elapsed += 10000;
+  wall -= 120000;
+  await app.tick();
+  const newer = wall;
+  elapsed += 40001;
+  release.resolve();
+  await early;
+  assert.deepEqual({ ...app.health }, { ok: false, beat: newer, ageMs: 40001 });
+});
