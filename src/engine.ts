@@ -85,7 +85,7 @@ async function perform(s: Shift, signal?: AbortSignal, offline = false): Promise
 
     signal?.throwIfAborted();
     applyRestriction(s);
-    if (s.mode === 'local') return decide(s);
+    if (s.mode === 'local' || (s.review && s.events.some((e) => e.step === 'review'))) return decide(s);
 
     if (
       !s.patch &&
@@ -115,6 +115,7 @@ async function perform(s: Shift, signal?: AbortSignal, offline = false): Promise
 
     stage = 'running the Omega crew';
     const assessment = await runCrew({
+      replaySafeVerification: true,
       signal,
       id: s.id,
       dir,
@@ -123,8 +124,10 @@ async function perform(s: Shift, signal?: AbortSignal, offline = false): Promise
       execute: async (ass: string) => {
         signal?.throwIfAborted();
 
-        s.assessment = ass;
-        record(s, 'assessment', 'Recorded assessment');
+        if (s.assessment === undefined) {
+          s.assessment = ass;
+          record(s, 'assessment', 'Recorded assessment');
+        } else if (s.assessment !== ass) throw new Error('Investigation changed on resume');
 
         applyRestriction(s);
         const hasMismatch = s.baseline!.some((b) => b.actual !== b.expected);

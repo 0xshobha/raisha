@@ -18,6 +18,8 @@ import {
 export async function runCrew(opts: {
   id: string;
   audit?: boolean;
+  // Only the shift engine guards every write with a durable intent and per-shift lock.
+  replaySafeVerification?: boolean;
   signal?: AbortSignal;
   dir: string;
   question: string;
@@ -50,6 +52,7 @@ export async function runCrew(opts: {
 
   const check = tool({
     name: 'check',
+    annotations: { idempotent: opts.replaySafeVerification === true },
     description: 'perform bounded checks',
     inputSchema: { assessment: 'string' },
     execute: async ({ assessment }: { assessment: string }) => opts.execute(String(assessment)),
