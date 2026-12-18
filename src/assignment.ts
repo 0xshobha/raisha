@@ -79,10 +79,23 @@ export function target() {
   };
 }
 
-export function create(input: unknown, correctOnce = false, origin: 'web' | 'cli' = 'cli'): Shift {
+export function create(
+  input: unknown,
+  correctOnce = false,
+  origin: 'web' | 'cli' = 'cli',
+  expected?: Pick<Shift, 'revision' | 'digest' | 'contractPath' | 'source'>,
+): Shift {
   const request = assignment.parse(input);
   if (correctOnce && request.mode !== 'repair') throw Error('Corrections require repair permission');
   const { files, config, revision, contractPath, digest, sample } = target();
+  if (
+    expected &&
+    (expected.revision !== revision ||
+      expected.digest !== digest ||
+      expected.contractPath !== contractPath ||
+      expected.source !== config.source)
+  )
+    throw new Error('Target changed during finding selection.');
   if (request.parent && load(request.parent).digest !== digest)
     throw new Error('The target changed. Start a fresh assignment.');
   const id = randomBytes(8).toString('hex');

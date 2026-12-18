@@ -177,3 +177,53 @@ test('a cross-repository result on a later page invalidates triage', async () =>
   });
   await assert.rejects(desk.triage([], 'current'), /target repository/);
 });
+
+import { draftRequest } from '../src/github.ts';
+import type { Shift as DraftShift } from '../src/store.ts';
+test('drafts need owner approval, a checked SHA, unchanged remote tips and no duplicate', async () => {
+  const sha = 'a'.repeat(40),
+    revision = 'b'.repeat(40),
+    repo = 'testowner/eta',
+    branch = 'raisha/eta',
+    approval = '--approve-draft=' + repo + '@' + sha;
+  const s = {
+    revision,
+    owner: 'keep',
+    state: 'review',
+    review: 'reviewed',
+    issue: 'https://github.com/testowner/eta/issues/4',
+    candidateGate: { branch, revision: sha, state: 'passed', analysisId: 'id', reason: 'passed' },
+  } as DraftShift;
+  let sends = 0,
+    duplicate = false,
+    tip = sha;
+  const reader = async (path: string) => {
+    if (path === 'user') return { login: 'testowner' };
+    if (path.endsWith('/issues/4')) return { number: 4, state: 'open', html_url: s.issue, labels: [] };
+    if (path.includes('pulls?')) return duplicate ? [{}] : [];
+    return { sha: path.endsWith('/main') ? revision : tip };
+  };
+  const run = (flag = approval) =>
+    draftRequest(repo, s, branch, sha, flag, reader, async (path, payload) => {
+      sends++;
+      assert.equal(path, 'repos/' + repo + '/pulls');
+      assert.equal(JSON.parse(payload).draft, true);
+      return { draft: true, number: 8, head: { sha }, base: { sha: revision } };
+    });
+  await assert.rejects(run(''), /approval/);
+  s.owner = 'discard';
+  await assert.rejects(run(), /approval/);
+  s.owner = 'keep';
+  s.candidateGate!.state = 'pending';
+  await assert.rejects(run(), /approval/);
+  s.candidateGate!.state = 'passed';
+  duplicate = true;
+  await assert.rejects(run(), /existing/);
+  duplicate = false;
+  tip = revision;
+  await assert.rejects(run(), /moved/);
+  tip = sha;
+  assert.equal(sends, 0);
+  assert.equal(await run(), 'https://github.com/testowner/eta/pull/8');
+  assert.equal(sends, 1);
+});

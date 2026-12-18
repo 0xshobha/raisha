@@ -29,7 +29,7 @@ export function repository(remote: string) {
   return match[1] + '/' + name;
 }
 
-async function read(endpoint: string) {
+async function github(endpoint: string, payload?: string) {
   // gh handles its own credential store. Never request a token from it or log provider errors.
   const env: NodeJS.ProcessEnv = {
     PATH: '/usr/bin:/bin',
@@ -48,16 +48,28 @@ async function read(endpoint: string) {
     if (process.env[key]) env[key] = process.env[key];
   }
   try {
-    const { stdout } = await run(
+    const response = run(
       '/usr/bin/gh',
-      ['api', '--hostname', 'github.com', '--method', 'GET', endpoint],
+      [
+        'api',
+        '--hostname',
+        'github.com',
+        '--method',
+        payload ? 'POST' : 'GET',
+        endpoint,
+        ...(payload ? ['--input', '-'] : []),
+      ],
       { env, timeout: 15000, maxBuffer: 4 * 1024 * 1024 },
     );
-    return JSON.parse(stdout);
+    if (payload) response.child.stdin?.end(payload);
+    return JSON.parse((await response).stdout);
   } catch {
+    if (payload) throw new IssueError('Draft outcome unknown. Inspect open pull requests before retrying.');
     throw new IssueError('GitHub read failed. Check gh authentication, repository access and API limits.');
   }
 }
+
+const read: Reader = (endpoint) => github(endpoint);
 
 export async function originRepo() {
   const { stdout } = await run('/usr/bin/git', ['remote', 'get-url', 'origin'], {
@@ -197,4 +209,70 @@ export async function issueDesk(repo: string, reader: Reader = read) {
       return { ...request, issue: issue.url, title: 'Issue #' + number + ' · ' + issue.category };
     },
   };
+}
+
+// The caller must already have published an isolated branch. Never push or merge here.
+export async function draftRequest(
+  repo: string,
+  s: Shift,
+  branch: string,
+  sha: string,
+  approval: string,
+  reader: Reader = read,
+  send: (path: string, payload: string) => Promise<unknown> = github,
+) {
+  const gate = s.candidateGate;
+  if (
+    !/^[a-f0-9]{40}$/.test(sha) ||
+    !/^raisha\/[a-zA-Z0-9_-]+$/.test(branch) ||
+    approval !== '--approve-draft=' + repo + '@' + sha ||
+    s.invalid ||
+    s.owner !== 'keep' ||
+    s.state !== 'review' ||
+    !s.review ||
+    gate?.revision !== sha ||
+    gate?.branch !== branch ||
+    gate?.state !== 'passed' ||
+    !gate.analysisId
+  )
+    throw new IssueError(
+      'Draft requires a kept review, matching quality gate and explicit repository and commit approval.',
+    );
+  const desk = await issueDesk(repo, reader);
+  const number = s.issue?.split('/').at(-1);
+  if (!number || s.issue !== 'https://github.com/' + repo + '/issues/' + number)
+    throw new IssueError('Select an open issue from this repository.');
+  await desk.assignment(number, 'local', 'Check draft scope');
+  const base = 'repos/' + repo;
+  const head = repo.split('/')[0] + ':' + branch;
+  const existing = await reader(base + '/pulls?state=open&head=' + encodeURIComponent(head));
+  if (!Array.isArray(existing) || existing.length)
+    throw new IssueError('Check existing pull requests for this branch.');
+  const tip = async (ref: string) =>
+    z.object({ sha: z.string() }).parse(await reader(base + '/commits/' + encodeURIComponent(ref))).sha;
+  if ((await tip('main')) !== s.revision || (await tip(branch)) !== sha)
+    throw new IssueError('Remote branch moved. Repeat verification.');
+  const body = JSON.stringify({
+    base: 'main',
+    head: branch,
+    draft: true,
+    title: 'Review numerical correction for #' + number,
+    body:
+      'Related to #' +
+      number +
+      '. Regression and contract checks passed locally. SonarQube checked ' +
+      sha +
+      '. Review the proposed diff before merging.',
+  });
+  const result = z
+    .object({
+      draft: z.literal(true),
+      number: z.number().int().positive(),
+      head: z.object({ sha: z.string() }),
+      base: z.object({ sha: z.string() }),
+    })
+    .safeParse(await send(base + '/pulls', body));
+  if (!result.success || result.data.head.sha !== sha || result.data.base.sha !== s.revision)
+    throw new IssueError('Draft response or revisions changed. Inspect GitHub before retrying.');
+  return 'https://github.com/' + repo + '/pull/' + result.data.number;
 }

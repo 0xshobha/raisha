@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { findings, sourceScope, assignFinding } from './findings.ts';
 import { replay } from './replay.ts';
 import { briefing } from './briefing.ts';
 import { deliver } from './delivery.ts';
@@ -6,11 +7,12 @@ import { exportPatch, preflight, verifyCandidate } from './candidate.ts';
 import { create, target } from './assignment.ts';
 import { work, resetFailure } from './engine.ts';
 import { list, load } from './store.ts';
-import { issueDesk, IssueError, originRepo } from './github.ts';
+import { draftRequest, issueDesk, IssueError, originRepo } from './github.ts';
 import { watch } from './watch.ts';
 
 const [command, arg, ...words] = process.argv.slice(2);
 async function startShift() {
+  if (command === 'finding' && arg && words.length === 1) return assignFinding(arg, words[0]);
   if (command === 'resume') return load(arg);
   const [mode, ...brief] = command === 'issue' ? words : [arg, ...words];
   const correctOnce = brief[0] === '--correct-once';
@@ -22,6 +24,10 @@ async function startShift() {
   return create(request, correctOnce);
 }
 async function main() {
+  if (command === 'findings' && !arg) {
+    console.log(JSON.stringify(await findings(sourceScope()), null, 2));
+    return;
+  }
   if (
     command === 'verify-audit' &&
     arg &&
@@ -88,6 +94,15 @@ async function main() {
     console.log(JSON.stringify(preflight(arg, words[0]), null, 2));
     return;
   }
+  if (command === 'draft' && arg && words.length === 3) {
+    const [sha, branch, approval] = words;
+    const repo = await originRepo();
+    if (approval !== '--approve-draft=' + repo + '@' + sha || load(arg).owner !== 'keep')
+      throw new IssueError('Keep the proposal and confirm its repository and SHA.');
+    const checked = await verifyCandidate(arg, sha, branch);
+    console.log(await draftRequest(repo, checked, branch, sha, approval));
+    return;
+  }
   if (command === 'gate' && arg && words.length === 2) {
     const shift = await verifyCandidate(arg, words[0], words[1]);
     console.log(shift.decision);
@@ -103,7 +118,7 @@ async function main() {
     return;
   }
   const s = await startShift();
-  if (command === 'resume' && s.state === 'failed') resetFailure(s.id);
+  if (command === 'resume' && (s.state === 'failed' || s.state === 'paused')) resetFailure(s.id);
   console.log('Shift', s.id);
   const result = await work(s.id);
   console.log(result.state, briefing(result), result.failure ?? '');
