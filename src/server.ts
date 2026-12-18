@@ -6,7 +6,7 @@ import { goalInput } from './priority.ts';
 import { feeds } from './agenda-types.ts';
 import { z } from 'zod';
 import { canDecide, editMeta, overview, checked } from './workspace.ts';
-import { restrict } from './permission.ts';
+import { restrict, requestPause } from './permission.ts';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { create } from './assignment.ts';
 import { type Shift, list, load, lock, record } from './store.ts';
@@ -158,6 +158,15 @@ async function handleAction(req: IncomingMessage, res: ServerResponse, id: strin
       return sendError(res, 400, 'Check the note, title or shift state.');
     }
   }
+  if (action === 'pause') {
+    try {
+      if (!activeWorkers.has(id) || !s.attempt) return sendError(res, 409, 'Worker inactive');
+      requestPause(id, s.attempt);
+      return sendJson(res, 202, { status: 'requested' });
+    } catch {
+      return sendError(res, 409, 'Pause window closed or already requested');
+    }
+  }
   if (action === 'restrict') {
     if (!activeWorkers.has(id)) return sendError(res, 409, 'Worker inactive');
     try {
@@ -182,10 +191,10 @@ async function handleAction(req: IncomingMessage, res: ServerResponse, id: strin
   }
   if (action === 'resume') {
     if (unconfirmed(s)) return sendError(res, 409, 'Unconfirmed edit. Close without retrying.');
-    if (!['queued', 'running', 'failed'].includes(s.state) || activeWorkers.size) {
+    if (!['queued', 'running', 'failed', 'paused'].includes(s.state) || activeWorkers.size) {
       return sendError(res, 409, 'Worker unavailable');
     }
-    if (s.state === 'failed') resetFailure(id);
+    if (s.state === 'failed' || s.state === 'paused') resetFailure(id);
     launch(id);
     return sendJson(res, 202, s);
   }
@@ -438,7 +447,7 @@ export const server = createServer(async (req, res) => {
     }
 
     const actionMatch = pathname.match(
-      /^\/api\/shifts\/([0-9a-f]{16})\/(keep|discard|cancel|resume|hold|restrict|meta)$/,
+      /^\/api\/shifts\/([0-9a-f]{16})\/(keep|discard|cancel|resume|pause|hold|restrict|meta)$/,
     );
     if (method === 'POST' && actionMatch) {
       return await handleAction(req, res, actionMatch[1], actionMatch[2]);

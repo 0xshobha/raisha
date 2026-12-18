@@ -1,5 +1,5 @@
 import { intact, available } from './integrity.ts';
-import { applyRestriction } from './permission.ts';
+import { applyRestriction, pauseRequested } from './permission.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +39,7 @@ export function resetFailure(id: string) {
   const unlock = lock(id);
   try {
     const s = load(id);
-    if (s.state !== 'failed' || unconfirmed(s)) throw new Error('Cannot resume');
+    if (!['failed', 'paused'].includes(s.state) || unconfirmed(s)) throw new Error('Cannot resume');
     s.state = 'running';
     delete s.failure;
     delete s.decision;
@@ -52,6 +52,7 @@ export function resetFailure(id: string) {
 async function perform(s: Shift, signal?: AbortSignal, offline = false): Promise<Shift> {
   const { id } = s;
   let stage = 'reading the snapshot';
+  let pauseSaved = false;
   try {
     if (unconfirmed(s)) return holdUnconfirmed(s);
     const resumed = s.state === 'running';
@@ -110,6 +111,8 @@ async function perform(s: Shift, signal?: AbortSignal, offline = false): Promise
     const checkpoint = fs.existsSync(checkpointPath)
       ? JSON.parse(fs.readFileSync(checkpointPath, 'utf8'))
       : undefined;
+    if (pauseRequested(s)) return paused(s);
+
     stage = 'running the Omega crew';
     const assessment = await runCrew({
       signal,
@@ -119,6 +122,7 @@ async function perform(s: Shift, signal?: AbortSignal, offline = false): Promise
       evidence: evidenceStr,
       execute: async (ass: string) => {
         signal?.throwIfAborted();
+
         s.assessment = ass;
         record(s, 'assessment', 'Recorded assessment');
 
@@ -155,6 +159,10 @@ async function perform(s: Shift, signal?: AbortSignal, offline = false): Promise
       save: (cp) => {
         // Keep the last safe boundary if the provider fails mid-step.
         if (cp.phase !== 'failed') atomic(checkpointPath, cp);
+        if (cp.phase === 'after_superstep' && cp.nextNodeIds.includes('verify') && pauseRequested(s)) {
+          pauseSaved = true;
+          throw new Error('Paused at saved investigator checkpoint');
+        }
       },
       progress: (step, detail) => {
         signal?.throwIfAborted();
@@ -172,6 +180,8 @@ async function perform(s: Shift, signal?: AbortSignal, offline = false): Promise
     if (signal?.aborted) {
       s.state = 'cancelled';
       s.decision = 'Stopped by the owner. The original is unchanged.';
+    } else if (pauseSaved) {
+      return paused(s);
     } else if (unconfirmed(s)) {
       return holdUnconfirmed(s);
     } else {
@@ -183,6 +193,13 @@ async function perform(s: Shift, signal?: AbortSignal, offline = false): Promise
     record(s, s.state, s.failure ?? s.decision);
     return s;
   }
+}
+
+function paused(s: Shift) {
+  s.state = 'paused';
+  s.decision = 'Paused before verification. Resume explicitly to continue.';
+  record(s, 'paused', s.decision);
+  return s;
 }
 
 function holdUnconfirmed(s: Shift) {

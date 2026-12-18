@@ -17,7 +17,7 @@ export type Shift = {
   issue?: string;
   question: string;
   mode: 'inspect' | 'repair' | 'local';
-  state: 'queued' | 'running' | 'held' | 'failed' | 'cancelled' | 'review';
+  state: 'queued' | 'running' | 'paused' | 'held' | 'failed' | 'cancelled' | 'review';
   createdAt: string;
   updatedAt: string;
   events: { at: string; step: string; detail: string }[];

@@ -33,3 +33,30 @@ export function applyRestriction(s: Shift): boolean {
   }
   return false;
 }
+
+// A request belongs to one attempt. A later resume cannot inherit a late click.
+export function requestPause(id: string, attempt: string) {
+  const s = load(id);
+  if (
+    !/^[a-f0-9-]{36}$/.test(attempt) ||
+    s.attempt !== attempt ||
+    s.state !== 'running' ||
+    s.intent ||
+    s.mode === 'local' ||
+    s.events.some((e) => e.step === 'workflow_verify')
+  )
+    throw new Error('Pause window closed');
+  writeFileSync(
+    join(folder(id), 'pause-' + encodeURIComponent(attempt) + '.json'),
+    JSON.stringify({ at: new Date().toISOString() }),
+    { flag: 'wx', mode: 0o600, flush: true },
+  );
+}
+export function pauseRequested(s: Shift) {
+  return (
+    !!s.attempt &&
+    !s.intent &&
+    s.mode !== 'local' &&
+    existsSync(join(folder(s.id), 'pause-' + encodeURIComponent(s.attempt) + '.json'))
+  );
+}

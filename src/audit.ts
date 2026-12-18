@@ -12,6 +12,7 @@ export interface Audit {
   retries: number;
   originalMisses: number;
   candidateMisses: number;
+  reason?: string;
   failedStep?: 'inspect' | 'review';
   retryAfter?: number;
   status: 'running' | 'stalled' | 'complete' | 'interrupted';
@@ -167,7 +168,8 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
   let previous = start,
     elapsed = 0;
   let pending: Audit['intervals'][number] | undefined;
-  const reject = () => {
+  const reject = (reason: string) => {
+    out.reason = reason;
     out.status = 'interrupted';
     return out;
   };
@@ -177,7 +179,7 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
     !/^[a-f0-9]{40}$/.test(first.baseRevision ?? '') ||
     ![first.digest, first.hash].every((x) => /^[a-f0-9]{64}$/.test(x ?? ''))
   )
-    return reject();
+    return reject('Invalid run configuration or missing source fingerprint');
   const used = new Set<string>();
   let retried = false;
   let run = '',
@@ -194,16 +196,16 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
       row.elapsedMs < elapsed ||
       row.event === 'interrupted'
     )
-      return reject();
+      return reject('Invalid event, session, batch number or elapsed clock');
     const at = Date.parse(row.at);
     if (!Number.isFinite(at) || at < previous || at - previous > 1200000 || at > now + 1000)
-      return reject();
+      return reject('Invalid timestamp, reversed clock or event gap over 20 minutes');
     previous = at;
     elapsed = row.elapsedMs;
     out.last = row.at;
     if (row === first) continue;
     if (row.event !== 'finished') {
-      if (out.passes >= 29) return reject();
+      if (out.passes >= 29) return reject('Extra batch after 29 reviews');
       let action = row.event;
       if (row.event === 'omega') {
         const match =
@@ -211,17 +213,17 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
           /^workflow\.step\.(started|finished|retrying|failed) · (workflow_run_[a-f0-9-]+) · /.exec(
             row.detail,
           );
-        if (!match) return reject();
+        if (!match) return reject('Malformed Omega event');
         if (!run) {
           run = match[2];
-          if (used.has(run)) return reject();
+          if (used.has(run)) return reject('Repeated Omega run');
           used.add(run);
         }
-        if (run !== match[2]) return reject();
+        if (run !== match[2]) return reject('Omega run changed inside batch');
         if (match[1] === 'failed') {
           if ((row.step === 'inspect' || row.step === 'review') && order[stage] === row.step + '.finished')
             out.failedStep = row.step;
-          return reject();
+          return reject('Omega step failed');
         }
         if (match[1] === 'retrying') {
           if (
@@ -229,15 +231,15 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
             (row.step !== 'inspect' && row.step !== 'review') ||
             order[stage] !== row.step + '.finished'
           )
-            return reject();
+            return reject('Unexpected or repeated retry');
           retried = true;
           out.retries++;
           continue;
         }
         retried = false;
         action = row.step + '.' + match[1];
-      } else if (!action || !batchEvents.has(action)) return reject();
-      if (order[stage++] !== action) return reject();
+      } else if (!action || !batchEvents.has(action)) return reject('Unexpected event');
+      if (order[stage++] !== action) return reject('Out-of-order workflow step');
     }
     if (row.event === 'baseline') {
       const delay = elapsed - out.passes * 900000;
@@ -247,10 +249,11 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
         row.fromSeconds !== out.tested ||
         row.toSeconds !== out.tested + 299
       )
-        return reject();
+        return reject('Missing input range or late baseline');
       baseline = row;
     } else if (row.event === 'investigation') {
-      if (typeof row.assessment !== 'string' || !row.assessment.trim()) return reject();
+      if (typeof row.assessment !== 'string' || !row.assessment.trim())
+        return reject('Missing investigator assessment');
     } else if (row.event === 'verification') {
       const original = row.baseline?.misses,
         candidate = row.candidate?.misses;
@@ -264,7 +267,7 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
         elapsed < out.passes * 900000 ||
         at - start < out.passes * 900000
       )
-        return reject();
+        return reject('Invalid verification range, timing or counts');
       pending = {
         at: row.at,
         from: row.fromSeconds,
@@ -273,7 +276,8 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
         candidate: candidate!,
       };
     } else if (row.event === 'review') {
-      if (!pending || typeof row.review !== 'string' || !row.review.trim()) return reject();
+      if (!pending || typeof row.review !== 'string' || !row.review.trim())
+        return reject('Missing review or verification');
       stage = 0;
       run = '';
       baseline = undefined;
@@ -294,7 +298,7 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
         elapsed - first.elapsedMs < 25200000 ||
         at - start < 25200000
       )
-        return reject();
+        return reject('Invalid finish, duration, batch totals or trailing data');
       out.status = 'complete';
     }
   }

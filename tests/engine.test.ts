@@ -93,3 +93,41 @@ test('repair sees one writable workspace with no enclosing checkout, settings or
   );
   assert.equal(load(s.id).id, s.id);
 });
+
+import { requestPause } from '../src/permission.ts';
+import { resetFailure } from '../src/engine.ts';
+test('owner pause persists the Omega investigation and resumes verification once without a second investigation', async (t) => {
+  const s = create({ question, mode: 'inspect' });
+  const old = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'offline-replay';
+  t.after(() => {
+    if (old === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = old;
+  });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    if (calls === 1) requestPause(s.id, load(s.id).attempt!);
+    const chunk = {
+      choices: [
+        { index: 0, delta: { content: calls === 1 ? 'Investigation' : 'Review' }, finish_reason: 'stop' },
+      ],
+    };
+    return new Response('data: ' + JSON.stringify(chunk) + '\n\n', {
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  });
+  const paused = await work(s.id);
+  assert.equal(paused.state, 'paused');
+  assert.equal(calls, 1);
+  assert.ok(!paused.intent && !paused.patch);
+  assert.equal((await work(s.id)).state, 'paused');
+  resetFailure(s.id);
+  const done = await work(s.id);
+  assert.equal(done.state, 'held');
+  assert.equal(done.assessment, 'Investigation');
+  assert.equal(done.review, 'Review');
+  assert.equal(calls, 2);
+  assert.equal(done.events.filter((e) => e.step === 'assessment').length, 1);
+  assert.throws(() => requestPause(s.id, paused.attempt!));
+});
