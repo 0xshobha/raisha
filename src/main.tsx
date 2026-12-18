@@ -1,3 +1,4 @@
+import { RaishaMark } from './RaishaMark.tsx';
 import sampleReview from './sample-review.json';
 import { destinations, Operations, useHeartbeat } from './Operations.tsx';
 import type { Replay } from './replay.ts';
@@ -11,7 +12,6 @@ import {
   CalendarDays,
   Search,
   Pin,
-  Sunrise,
   AudioLines,
   Inbox,
   SquareTerminal,
@@ -364,7 +364,7 @@ function App() {
         <header>
           <div className="brand">
             <span>
-              <Sunrise />
+              <RaishaMark />
             </span>
             Raisha
           </div>
@@ -649,7 +649,7 @@ function SavedReview({ shift: s, audio, exported }: Replay) {
       <header className="topbar">
         <div className="brand">
           <span>
-            <Sunrise />
+            <RaishaMark />
           </span>
           Raisha
         </div>

@@ -1,5 +1,7 @@
 # Raisha
 
+![Raisha delivery sample with the 1,800-minute estimate corrected to 30 minutes](docs/raisha.jpg)
+
 Wake up to a tested patch you can review. Raisha checks one trusted numerical module overnight. You decide what ships.
 
 **1,800 minutes observed → 30 minutes expected.** The sample delivery app displayed seconds as minutes. Its only test checked zero. The new regression failed on the original and passed on the proposal. All seven sample cases passed after the change. The legacy client stayed untouched because its unit was undocumented.

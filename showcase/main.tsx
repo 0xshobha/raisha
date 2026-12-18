@@ -3,6 +3,7 @@ import { estimateMinutes as proposedMinutes } from '../runs/proposal/estimate.mj
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { RaishaMark } from '../src/RaishaMark.tsx';
 import { Desk } from './Desk';
 import { cases } from '../sample/cases.json';
 import { estimateMinutes } from '../sample/estimate.mjs';
@@ -21,6 +22,7 @@ function Checks() {
   const passed = rows.filter((r) => r.expected === r.after).length;
   return (
     <>
+      {createPortal(<RaishaMark />, document.getElementById('mark')!)}
       {createPortal(<Desk passed={show && passed === cases.length} />, document.getElementById('scene')!)}
       <button className="cta" onClick={() => setShow(!show)} aria-expanded={show}>
         {show ? 'Reset comparison' : 'Run all seven tests'}
