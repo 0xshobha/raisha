@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { Issue } from './IssueForm';
 import { estimateMinutes as proposedMinutes } from '../runs/proposal/estimate.mjs';
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
@@ -96,3 +97,4 @@ document.addEventListener(
   true,
 );
 createRoot(document.getElementById('workflows')!).render(<Workflows />);
+createRoot(document.getElementById('intake')!).render(<Issue />);

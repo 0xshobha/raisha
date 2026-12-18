@@ -637,3 +637,91 @@ audio {
   margin: 0;
   text-decoration: underline;
 }
+#intake {
+  max-width: 34rem;
+  margin: 24px auto 0 0;
+  text-align: left;
+}
+#intake label {
+  font-weight: 750;
+}
+.issue-entry {
+  display: flex;
+  gap: 10px;
+  margin: 8px 0 12px;
+}
+.issue-entry input {
+  min-width: 0;
+  width: 100%;
+  border: var(--edge);
+  border-radius: 14px;
+  padding: 12px;
+  font: inherit;
+}
+.issue-entry button {
+  flex: none;
+  font-size: 16px;
+  padding: 12px 16px;
+}
+#scope {
+  font-size: 14px;
+  color: #503f32;
+}
+#intake [role='status']:not(:empty) {
+  margin-top: 14px;
+}
+.issue-result {
+  padding: 18px;
+  border: var(--edge);
+  border-radius: 18px;
+  background: white;
+  box-shadow: 4px 4px var(--ink);
+}
+.issue-result a {
+  display: inline-block;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.issue-result h3 {
+  margin: 12px 0;
+}
+.issue-result div {
+  margin-bottom: 10px;
+}
+@media (max-width: 890px) {
+  #intake {
+    margin-inline: auto;
+  }
+}
+@media (max-width: 560px) {
+  .issue-entry {
+    flex-direction: column;
+  }
+}
+.issue-mode {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.issue-mode button {
+  color: #933118;
+  font-size: 15px;
+  text-decoration: underline;
+  flex: none;
+}
+.issue-entry.pasted {
+  flex-direction: column;
+}
+.issue-entry textarea {
+  width: 100%;
+  padding: 12px;
+  font: inherit;
+  border: var(--edge);
+  border-radius: 14px;
+  resize: vertical;
+}
+.issue-check {
+  border-top: var(--edge);
+  padding-top: 12px;
+}

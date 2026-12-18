@@ -67,7 +67,7 @@ export function site(root: URL, quality = qualityReader()) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+      "default-src 'self'; connect-src 'self' https://api.github.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
     );
     const path = req.url?.split('?')[0] || '/';
     if (path === '/api/check') return void review(req, res).catch(() => res.destroy());

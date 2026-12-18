@@ -16,6 +16,12 @@ Run `node runs/verify.mjs` with Node 24 to replay the regression and check the r
 
 With a copy of `review.html`, open it directly in a browser. The saved sample includes the diff, measurements, audio and transcript. No login or worker is needed. To create the file from the included record, run `pnpm build:site` after installing dependencies and open `showcase/dist/review.html`.
 
+## Check your own bug report
+
+Run `pnpm build:site` and `pnpm serve:site`, then open [the local website](http://127.0.0.1:47895/). Paste a public GitHub issue URL to check for steps, expected and actual results, and environment details. Download the checklist as JSON. A missing heading can mean the author described the behavior in prose.
+
+Your browser reads the issue directly from GitHub without credentials. If GitHub is unavailable, choose **Paste text** to check a draft locally. Include one Markdown table with columns `Input`, `Expected` and `Actual` for a conversion check. The checker reserves the final row and offers a Node test only when a unique rule fits. It never runs repository code, posts a comment or starts an overnight job.
+
 ## Four ways to check a release
 
 Open [hosted workflows](https://raisha.onrender.com/#workflows) or [run them locally](http://127.0.0.1:47895/#workflows).
