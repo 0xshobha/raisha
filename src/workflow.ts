@@ -15,6 +15,12 @@ import {
   FileOmegaDurableTaskJournalStore,
 } from '@future-agi/omega-core';
 
+function retryAuditRead(error: unknown) {
+  return (
+    isModelStreamInterruptedError(error) || (error instanceof TypeError && error.message === 'fetch failed')
+  );
+}
+
 export async function runCrew(opts: {
   id: string;
   audit?: boolean;
@@ -64,9 +70,7 @@ export async function runCrew(opts: {
   });
 
   // Only a watch can repeat a tool-free model step. Verification runs once.
-  const retry = opts.audit
-    ? { maxAttempts: 3, backoffMs: 8000, retryOn: isModelStreamInterruptedError }
-    : undefined;
+  const retry = opts.audit ? { maxAttempts: 3, backoffMs: 8000, retryOn: retryAuditRead } : undefined;
   const plan = defineWorkflow({
     name: 'raisha',
     steps: [

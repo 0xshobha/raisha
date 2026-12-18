@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { runCrew } from '../src/workflow.ts';
 
 // Exercise the actual Omega runner with controlled chat-completions streams.
-function replay(t: TestContext, replies: (string | null)[], audit: boolean) {
+function replay(t: TestContext, replies: (string | null | Error)[], audit: boolean) {
   const dir = mkdtempSync(join(tmpdir(), 'raisha-stream-'));
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'offline-replay';
@@ -21,6 +21,7 @@ function replay(t: TestContext, replies: (string | null)[], audit: boolean) {
   t.mock.method(globalThis, 'fetch', async () => {
     const text = replies[calls++];
     assert.notEqual(text, undefined, 'model request exceeded the test budget');
+    if (text instanceof Error) throw text;
     const delta = { content: text ?? 'incomplete' };
     const chunk = { choices: [{ index: 0, delta, finish_reason: text === null ? null : 'stop' }] };
     return new Response('data: ' + JSON.stringify(chunk) + '\n\n', {
@@ -69,5 +70,24 @@ test('an ordinary shift does not repeat an interrupted review', async (t) => {
   const run = replay(t, ['inspection', null], false);
   await assert.rejects(run.result, /incomplete/);
   assert.deepEqual(run.counts(), [2, 1]);
+  assert.deepEqual(run.retries(), []);
+});
+
+test('an audit recovers a failed network read on both agents with one verification', async (t) => {
+  const failure = new TypeError('fetch failed');
+  const run = replay(t, [failure, 'investigate', failure, 'reviewed'], true);
+  assert.equal(await run.result, 'reviewed');
+  assert.deepEqual(run.counts(), [4, 1]);
+  assert.deepEqual(run.retries(), ['inspect:workflow.step.retrying', 'review:workflow.step.retrying']);
+});
+test('a provider refusal is not a failed network read', async (t) => {
+  const run = replay(t, [new Error('429 quota')], true);
+  await assert.rejects(run.result, /quota/);
+  assert.deepEqual(run.counts(), [1, 0]);
+});
+test('ordinary shifts keep provider recovery without a workflow retry', async (t) => {
+  const run = replay(t, [new TypeError('fetch failed'), 'inspection', 'reviewed'], false);
+  assert.equal(await run.result, 'reviewed');
+  assert.deepEqual(run.counts(), [3, 1]);
   assert.deepEqual(run.retries(), []);
 });
