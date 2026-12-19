@@ -1,3 +1,5 @@
+import incident from '../src/sample-incident.json';
+import { CheckHistory } from './CheckHistory';
 import { SampleGate } from '../src/SampleGate.tsx';
 import { useState } from 'react';
 import { Bug, RotateCcw, ShieldCheck, Timer } from 'lucide-react';
@@ -62,6 +64,35 @@ function Failures() {
     </div>
   );
 }
+function Incident() {
+  const { old, fixed } = incident;
+  return (
+    <details>
+      <summary>Why a separate overnight run stopped counting</summary>
+      <div className="workbench">
+        <div>
+          <small>18 Dec · historical TypeScript replay</small>
+          <h3>{(incident.gapMs / 60000).toFixed(2)} minutes missing</h3>
+          <p>
+            Both versions marked this run interrupted after {old.passes} reviews. Only{' '}
+            {old.tested.toLocaleString('en-US')} inputs counted. The original error hid the gap.
+          </p>
+          <a className="link" href={repo + '/compare/' + old.revision + '...' + fixed.revision}>
+            Inspect the parser fix ↗
+          </a>
+        </div>
+        <div className="answer">
+          <strong>Before · {old.revision.slice(0, 7)}</strong>
+          <p>{old.reason}</p>
+          <strong>After · {fixed.revision.slice(0, 7)}</strong>
+          <p>{fixed.reason}</p>
+          <a href={repo + '/blob/main/runs/verify-incident.ts'}>Reproduce with the minimal fixture ↗</a>
+        </div>
+      </div>
+    </details>
+  );
+}
+
 export function Recovery() {
   const [duplicate, toggle] = useState(false);
   const [first, stop, last] = trace.filter((item) => item.action);
@@ -256,11 +287,15 @@ export function Workflows() {
             </div>
           </div>,
           null,
-          <Recovery key="restart" />,
+          <div key="restart">
+            <Recovery />
+            <Incident />
+          </div>,
           <Quality key="quality" />,
         ][selected]
       }
       <div hidden={selected !== 1}>
+        <CheckHistory />
         <Failures />
       </div>
     </>

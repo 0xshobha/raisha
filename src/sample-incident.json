@@ -1,0 +1,22 @@
+{
+  "case": "Original interrupted log",
+  "gapMs": 2123168,
+  "old": {
+    "revision": "046b6e1906f466fc010d89cf6e5874b61a71d73f",
+    "sourceSha256": "1c08290cae7bb7289a7121e63265365be59369a7b5e911a58278a1de184cb280",
+    "status": "interrupted",
+    "reason": "Invalid event, session, batch number or elapsed clock",
+    "passes": 18,
+    "tested": 5400,
+    "last": "2026-12-18T17:53:37.214Z"
+  },
+  "fixed": {
+    "revision": "b8596cb90b229624d6d5bc27d9f023773b1b431e",
+    "sourceSha256": "b1765d51e9f5f28cd20932e753f172c695753869f99fb1c0fc71b5caa4c8971e",
+    "status": "interrupted",
+    "reason": "No events for 35.39 minutes before 2026-12-18T18:29:00.382Z. The limit is 20 minutes. Only earlier reviews count.",
+    "passes": 18,
+    "tested": 5400,
+    "last": "2026-12-18T17:53:37.214Z"
+  }
+}
