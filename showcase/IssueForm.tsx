@@ -80,7 +80,7 @@ export function Issue() {
             aria-describedby="scope"
           />
         )}
-        <button className="cta" disabled={busy}>
+        <button type="submit" className="cta" disabled={busy}>
           Check issue
         </button>
       </div>
