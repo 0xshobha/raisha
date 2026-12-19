@@ -113,7 +113,7 @@ export function Metrics({ data }: { data: Snapshot }) {
   return (
     <div className="answer">
       <strong>
-        {data.result === 'OK' ? 'Gate passed' : 'Gate did not pass'} · main at{' '}
+        {data.result === 'OK' ? 'Gate passed' : 'Gate did not pass'} · analysis of{' '}
         <a href={repo + '/commit/' + data.revision}>{data.revision.slice(0, 7)}</a>
       </strong>
       <dl>
@@ -148,6 +148,27 @@ export function Metrics({ data }: { data: Snapshot }) {
     </div>
   );
 }
+async function checkHead(revision: string) {
+  try {
+    const response = await fetch('https://api.github.com/repos/0xshobha/raisha/commits/main', {
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(6000),
+    });
+    if (response.ok) {
+      const { sha } = await response.json();
+      if (typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha))
+        return sha === revision
+          ? 'GitHub main matches this analysis.'
+          : 'Hold. GitHub main is at ' + sha.slice(0, 7) + '. This analysis covers an older revision.';
+    }
+  } catch {
+    // The separate SonarQube receipt is still useful during a GitHub outage.
+  }
+  return 'Hold. GitHub main could not be verified.';
+}
+
 function Quality() {
   const [data, store] = useState<Snapshot>();
   const [busy, loading] = useState(false);
@@ -162,7 +183,9 @@ function Quality() {
         signal: AbortSignal.timeout(11000),
       });
       if (!response.ok) throw new Error();
-      store(await response.json());
+      const receipt: Snapshot = await response.json();
+      notify(await checkHead(receipt.revision));
+      store(receipt);
     } catch {
       notify('Unverified. No current analysis available. Try again in 30 seconds.');
     } finally {
@@ -182,7 +205,12 @@ function Quality() {
           <a href="https://sonarcloud.io/project/issues?id=0xshobha_raisha">Open findings ↗</a>
         </p>
       </div>
-      <div role="status">{data ? <Metrics data={data} /> : <p>{message}</p>}</div>
+      <div role="status">
+        <p>
+          <strong>{message}</strong>
+        </p>
+        {data && <Metrics data={data} />}
+      </div>
     </div>
   );
 }

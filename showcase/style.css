@@ -1,3 +1,4 @@
+@import './night.css';
 @font-face {
   font-family: Inter;
   src: url('../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2');

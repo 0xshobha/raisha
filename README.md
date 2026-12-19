@@ -6,13 +6,24 @@ Wake up to a tested patch you can review. Raisha checks one trusted numerical mo
 
 **1,800 minutes observed → 30 minutes expected.** The sample delivery app displayed seconds as minutes. Its only test checked zero. The new regression failed on the original and passed on the proposal. All seven sample cases passed after the change. The legacy client stayed untouched because its unit was undocumented.
 
-**17 December** · The worker held the proposal after local checks because it lacked a candidate analysis. The saved briefing records that decision.
+[Check your own issue](https://raisha.onrender.com/) · [Replay the night](https://raisha.onrender.com/#night) · [Read the timestamped log](showcase/public/8ac33d6dbd9cfda0.jsonl) · [Inspect the original decision](runs/review.md)
 
-**18 December** · SonarQube passed [the exact proposal at 1c40191](https://github.com/0xshobha/raisha/runs/155236232531) in [draft PR #1](https://github.com/0xshobha/raisha/pull/1). The [main check on 5f7b891](https://github.com/0xshobha/raisha/runs/155236078175) was separate. The owner still decides whether to merge.
+| Stage | What happened | Evidence |
+|---|---|---|
+| Investigate | Omega used the measured failure to review the delivery contract. | [Recorded review](https://raisha.onrender.com/review.html) |
+| Repair | Tirion edited an isolated copy. The regression failed before and passed after. | [Proposed diff](https://github.com/0xshobha/raisha/pull/1/files) |
+| Recover | A new process resumed at review. One patch survived. The reviewer held it for analysis. | [Short restart](runs/restart.md) |
+| Check | SonarQube passed the proposal separately on December 18. The owner decides whether to merge. | [Candidate 1c40191](https://github.com/0xshobha/raisha/runs/155236232531) · [Current main](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) |
+| Audit | Omega reviewed 29 batches over seven hours. The original missed 8,698 of 8,700 inputs. The proposal missed zero. | [Full log](showcase/public/8ac33d6dbd9cfda0.jsonl) |
 
-[Try the hosted review](https://raisha.onrender.com/review.html) · [Read the recorded decision](runs/review.md) · [Restart records](runs/restart.md) · [Reproduce a restart](#interrupt-and-recover) · [Verify an unattended run](#overnight-check)
+**Replay offline with Node 24** from the repository root, without credentials or an install.
 
-Run `node runs/verify.mjs` with Node 24 to replay the regression and check the restart record offline. No install needed.
+```sh
+node runs/verify.mjs
+node runs/verify-night.mjs
+```
+
+The separate audit ran from December 18 at 19:24:33 to December 19 at 02:24:36 UTC, 2026. The investigator retried once in batch 24. The audit tested the saved patch. It granted no cloud approval. The replay checks the log fingerprint, sequence and measurements. It cannot independently authenticate model calls or human absence.
 
 With a copy of `review.html`, open it directly in a browser. The saved sample includes the diff, measurements, audio and transcript. No login or worker is needed. To create the file from the included record, run `pnpm build:site` after installing dependencies and open `showcase/dist/review.html`.
 
@@ -33,7 +44,7 @@ Open [hosted workflows](https://raisha.onrender.com/#workflows) or [run them loc
 | Was the patch written twice? | Inspect the recorded restart. Simulate an extra write to see why review would stop. The original trace stays intact. |
 | Which revision passed SonarQube? | Check the latest analyzed main SHA, gate conditions and project metrics. Missing coverage stays unreported. A failed refresh clears the result. |
 
-CI rows stay in the browser. The site reads only Raisha’s public SonarQube project, without credentials, and shares results for up to 30 seconds. These checks do not start a worker or approve a release.
+CI rows stay in the browser. The site caches the public SonarQube analysis for up to 30 seconds. Your browser checks the GitHub main commit separately. A mismatch or unavailable commit leaves the release on hold. These checks do not start a worker or approve a release.
 
 ## Check your own numbers
 
@@ -70,7 +81,7 @@ flowchart TD
   class H hold
 ```
 
-Omega checkpoints the workflow. In the [short restart test](runs/restart.md), the worker resumed at review with the same patch. The [overnight audit](#overnight-check) needs its own continuous log. The [historical main check](https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c) covers only that revision. Check [SonarQube](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) against the exact main SHA you are reviewing.
+Omega checkpoints the workflow. In the [short restart test](runs/restart.md), the worker resumed at review with the same patch. The [overnight audit](showcase/public/8ac33d6dbd9cfda0.jsonl) ran separately. The [historical main check](https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c) covers only that revision. Check [SonarQube](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) against the exact main SHA you are reviewing.
 
 ## Run locally
 

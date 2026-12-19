@@ -1,0 +1,93 @@
+.handoffs {
+  list-style: none;
+  padding: 0;
+  border: var(--edge);
+  border-radius: 16px;
+  background: white;
+  overflow: hidden;
+  margin: 26px 0 0;
+}
+.handoffs li {
+  display: grid;
+  grid-template-columns: 3em 8em minmax(13em, 1fr) 2fr;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 20px;
+}
+.handoffs li + li {
+  border-top: 1px solid #d5cbb9;
+}
+.handoffs li:nth-child(even) {
+  background: #fffaf0;
+}
+.handoffs li span:first-child {
+  font: 700 16px monospace;
+  background: var(--gold);
+  text-align: center;
+  padding: 5px;
+  border-radius: 7px;
+}
+.handoffs a,
+.nightSheet a,
+.nightResult button {
+  color: #045834;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 700;
+}
+.nightSheet {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 24px;
+  background: #e0f3e7;
+  border: var(--edge);
+  box-shadow: 4px 5px var(--ink);
+  border-radius: 16px;
+  padding: clamp(18px, 3vw, 36px);
+  font-variant-numeric: tabular-nums;
+}
+.nightSheet h3 {
+  font:
+    700 clamp(27px, 3vw, 39px)/1.15 Fraunces,
+    serif;
+  margin: 12px 0;
+}
+.nightSheet p {
+  margin: 0 0 15px;
+  font-size: 17px;
+}
+.nightResult {
+  grid-column: 1/-1;
+  border-top: var(--edge);
+  padding-top: 18px;
+}
+.nightResult label {
+  display: block;
+  margin-top: 12px;
+}
+.nightResult input {
+  width: 100%;
+  accent-color: #045834;
+  height: 36px;
+  margin: 0;
+}
+.nightResult button {
+  margin-top: 12px;
+  padding: 6px;
+  background: white;
+}
+@media (max-width: 880px) {
+  .handoffs li {
+    grid-template-columns: 38px 1fr;
+    gap: 4px 12px;
+    padding: 14px;
+  }
+  .handoffs a,
+  .handoffs span:last-child {
+    grid-column: 2;
+  }
+  .nightSheet {
+    grid-template-columns: 1fr;
+  }
+}

@@ -5,6 +5,7 @@ import { extname } from 'node:path';
 import { qualityReader } from './quality.ts';
 import { check } from './check.ts';
 const types: Record<string, string> = {
+  '.jsonl': 'application/x-ndjson; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css',
   '.js': 'text/javascript',
@@ -36,6 +37,7 @@ async function review(req: IncomingMessage, res: ServerResponse) {
   }
 }
 const publicFiles = new Set([
+  '/8ac33d6dbd9cfda0.jsonl',
   '/index.html',
   '/review.html',
   '/raisha.svg',

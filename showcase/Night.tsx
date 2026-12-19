@@ -1,0 +1,127 @@
+import { useState } from 'react';
+import { logName, replayNight } from './replay';
+
+type Result = Awaited<ReturnType<typeof replayNight>>;
+const repo = 'https://github.com/0xshobha/raisha';
+const steps = [
+  ['01', 'Omega', 'Investigate', '1,800 seconds displayed as 1,800 minutes', './review.html'],
+  [
+    '02',
+    'Tirion',
+    'Patch an isolated copy',
+    'Round up to minutes. Leave the undocumented client alone.',
+    repo + '/pull/1/files',
+  ],
+  [
+    '03',
+    'Raisha',
+    'Test both versions',
+    'Regression failed before the fix. All seven cases passed after.',
+    repo + '/blob/main/runs/verify.mjs',
+  ],
+  [
+    '04',
+    'Omega',
+    'Resume at review',
+    'New process, same checkpoint, one patch. Held for analysis.',
+    repo + '/blob/main/runs/restart.md',
+  ],
+  [
+    '05',
+    'SonarQube',
+    'Check the proposal',
+    '1c40191 passed separately. The owner decides whether to merge.',
+    repo + '/runs/155236232531',
+  ],
+];
+
+function Timeline({ result }: { result: Result }) {
+  const [index, select] = useState(result.retry);
+  const row = result.batches[index];
+  return (
+    <div className="nightResult">
+      <strong role="status">
+        Log fingerprint matched · {result.original.toLocaleString('en-US')} original errors →{' '}
+        {result.proposed} proposal errors
+      </strong>
+      <label htmlFor="batch">
+        Review {index + 1} of {result.batches.length} · {row.at.slice(11, 19)} UTC{' '}
+        {index === result.retry ? '· Investigator retried once' : ''}
+      </label>
+      <input
+        type="range"
+        id="batch"
+        min={0}
+        max={result.batches.length - 1}
+        value={index}
+        onChange={(e) => select(Number(e.target.value))}
+      />
+      <div aria-live="polite">
+        Inputs {row.from}–{row.from + 299} seconds · {row.original} original errors · {row.proposed} proposal
+        errors
+        <br />
+        Base gate pending. {row.reason}.
+      </div>
+      <button onClick={() => select(result.retry)}>Show retry</button>
+    </div>
+  );
+}
+
+export function Night() {
+  const [result, setResult] = useState<Result>();
+  const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle');
+  async function run() {
+    setState('busy');
+    try {
+      const r = await fetch('/' + logName, {
+        credentials: 'omit',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!r.ok) throw Error();
+      setResult(await replayNight(await r.arrayBuffer()));
+      setState('idle');
+    } catch {
+      setState('error');
+    }
+  }
+  return (
+    <>
+      <small>Delivery ETA · recorded repair</small>
+      <h2>One patch, five handoffs.</h2>
+      <ol className="handoffs">
+        {steps.map(([n, tool, action, outcome, url]) => (
+          <li key={n}>
+            <span>{n}</span>
+            <b>{tool}</b>
+            <a href={url}>{action} ↗</a>
+            <span>{outcome}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="nightSheet">
+        <div>
+          <small>Separate overnight audit</small>
+          <h3>7 hours · 29 reviews</h3>
+          <p>18 Dec 19:24 → 19 Dec 02:24 UTC · 2026</p>
+          <a download href={'/' + logName}>
+            Download timestamped log ↓
+          </a>
+        </div>
+        <div>
+          <p>
+            The same patch missed 0 of 8,700 inputs. Replay the numbers in your browser. This checks the saved
+            measurements and leaves cloud approval separate.
+          </p>
+          {!result && (
+            <button className="cta" disabled={state === 'busy'} onClick={run}>
+              {state === 'busy' ? 'Checking log…' : 'Replay 8,700 inputs'}
+            </button>
+          )}
+          {state === 'error' && <p role="alert">Replay unverified. Check the log or retry.</p>}
+        </div>
+        {result && <Timeline result={result} />}
+      </div>
+    </>
+  );
+}

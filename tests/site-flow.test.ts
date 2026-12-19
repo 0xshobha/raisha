@@ -18,9 +18,15 @@ test('public site preserves the recorded decision and removes stale passes when 
   });
   t.after(() => w.close());
   let available = true;
+  let head = 'a'.repeat(40);
+  let corrupted = true;
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(init.credentials, 'omit');
     if (!available) return Response.json({ message: 'Unavailable' }, { status: 503 });
+    if (url.endsWith('.jsonl'))
+      return new Response(corrupted ? 'incomplete' : readFileSync('showcase/public' + url, 'utf8'));
+    if (url === 'https://api.github.com/repos/0xshobha/raisha/commits/main')
+      return Response.json({ sha: head });
     if (url === '/api/check') return Response.json(check(String(init.body)));
     assert.equal(url, '/api/quality');
     return Response.json({
@@ -36,6 +42,10 @@ test('public site preserves the recorded decision and removes stale passes when 
     const b = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === name);
     assert.ok(b, name);
     await act(async () => b.click());
+    for (let i = 0; i < 100 && text('night').includes('Checking log'); i++)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
   }
   await act(async () => {
     await import('../showcase/main.tsx');
@@ -46,6 +56,20 @@ test('public site preserves the recorded decision and removes stale passes when 
     document.querySelector('#workflows a[href*="runs/"]')?.getAttribute('href'),
     'https://github.com/0xshobha/raisha/runs/155236232531',
   );
+  await click('Replay 8,700 inputs');
+  assert.match(text('night'), /Replay unverified/);
+  corrupted = false;
+  await click('Replay 8,700 inputs');
+  assert.match(text('night'), /8,698 original errors → 0 proposal errors/);
+  assert.match(text('night'), /Review 24 of 29/);
+  const slider = document.querySelector<HTMLInputElement>('#batch')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value')!.set!.call(slider, '0');
+    slider.dispatchEvent(new w.Event('input', { bubbles: true }));
+  });
+  assert.match(text('night'), /Inputs 0–299 seconds · 298 original errors/);
+  await click('Show retry');
+  assert.match(text('night'), /Investigator retried once/);
   await click('Run all seven tests');
   assert.match(text('checks'), /Original failed 5 tests. Proposal passed 7 of 7/);
   await click('Reset comparison');
@@ -70,6 +94,13 @@ test('public site preserves the recorded decision and removes stale passes when 
   await click('Quality gate');
   await click('Check main');
   assert.match(text('workflows'), /Gate passed/);
+  assert.match(text('workflows'), /GitHub main matches/);
+  head = 'b'.repeat(40);
+  await click('Refresh analysis');
+  assert.match(text('workflows'), /Hold. GitHub main is at bbbbbbb/);
+  head = '';
+  await click('Refresh analysis');
+  assert.match(text('workflows'), /Hold. GitHub main could not be verified/);
   available = false;
   await click('Refresh analysis');
   assert.match(text('workflows'), /Unverified/);
