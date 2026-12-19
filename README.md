@@ -29,6 +29,8 @@ With a copy of `review.html`, open it directly in a browser. The saved sample in
 
 ## Two incidents from Raisha itself
 
+[Follow a separate live SonarQube finding through Omega, Tirion and the form regression](runs/issue-form.md).
+
 **A failed quality gate.** [The December 17 check on fb96b5c](https://github.com/0xshobha/raisha/runs/154481752578) failed. [The check on f61cbb6](https://github.com/0xshobha/raisha/runs/154487063292) passed after [two commits](https://github.com/0xshobha/raisha/compare/fb96b5c...f61cbb6). Select **CI failures → Compare live records** to read both checks directly from GitHub. They cover different code. This comparison neither diagnoses a flaky test nor approves current main.
 
 **A missing explanation.** An interrupted audit stopped after 18 reviews. The parser returned a generic error when a 35.39-minute gap preceded the interruption marker. Both versions rejected the run. [The correction](src/sample-incident.json) explains why only 5,400 inputs counted. This failed run is separate from the completed seven-hour audit.
