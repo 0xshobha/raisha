@@ -76,6 +76,8 @@ test('public site preserves the recorded decision and removes stale passes when 
   assert.doesNotMatch(text('checks'), /Proposal passed/);
   await click('Crash recovery');
   assert.match(text('workflows'), /One patch survived/);
+  assert.match(text('workflows'), /35.39 minutes missing/);
+  assert.match(text('workflows'), /5,400 inputs counted/);
   await click('Simulate a duplicate write');
   assert.match(text('workflows'), /Stop and reconcile/);
   await click('Restore recorded events');

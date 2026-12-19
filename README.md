@@ -27,6 +27,14 @@ The separate audit ran from December 18 at 19:24:33 to December 19 at 02:24:36 U
 
 With a copy of `review.html`, open it directly in a browser. The saved sample includes the diff, measurements, audio and transcript. No login or worker is needed. To create the file from the included record, run `pnpm build:site` after installing dependencies and open `showcase/dist/review.html`.
 
+## Two incidents from Raisha itself
+
+**A failed quality gate.** [The December 17 check on fb96b5c](https://github.com/0xshobha/raisha/runs/154481752578) failed. [The check on f61cbb6](https://github.com/0xshobha/raisha/runs/154487063292) passed after [two commits](https://github.com/0xshobha/raisha/compare/fb96b5c...f61cbb6). Select **CI failures → Compare live records** to read both checks directly from GitHub. They cover different code. This comparison neither diagnoses a flaky test nor approves current main.
+
+**A missing explanation.** An interrupted audit stopped after 18 reviews. The parser returned a generic error when a 35.39-minute gap preceded the interruption marker. Both versions rejected the run. [The correction](src/sample-incident.json) explains why only 5,400 inputs counted. This failed run is separate from the completed seven-hour audit.
+
+With full Git history, Node 24, Linux, Bubblewrap and dependencies installed, run `node runs/verify-incident.ts`. The command reads two pinned versions of the TypeScript parser from Git and runs each in an isolated, read-only directory. The public reproduction uses a two-event fixture with the recorded timestamps. The reported counts come from a separate local replay against the original private log. This is a historical comparison of an existing fix. No agent writes code during replay.
+
 ## Check your own bug report
 
 Run `pnpm build:site` and `pnpm serve:site`, then open [the local website](http://127.0.0.1:47895/). Paste a public GitHub issue URL to check for steps, expected and actual results, and environment details. Download the checklist as JSON. A missing heading can mean the author described the behavior in prose.
