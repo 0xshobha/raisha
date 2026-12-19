@@ -174,6 +174,21 @@ test('partial log, stalled log, gaps, and terminal pass are distinguished', () =
       assert.equal(audits(home, start + 1300000)[0].status, 'stalled');
     }
     text += row(pass, 'review', { review: 'fixture' });
+    if (pass === 0) {
+      for (const [gap, reason] of [
+        [1200000, /Worker recorded an interruption/],
+        [2123168, /35.39 minutes/],
+      ] as const) {
+        const stopped = new Date(start + gap).toISOString();
+        writeFileSync(path, text + row(1, 'interrupted', { at: stopped, elapsedMs: gap }));
+        const partial = audits(home, start + gap)[0];
+        assert.equal(partial.status, 'interrupted');
+        assert.match(partial.reason!, reason);
+        assert.ok(partial.reason?.includes(stopped));
+        assert.equal(partial.last, new Date(start).toISOString());
+        assert.equal(partial.tested, 300);
+      }
+    }
   }
   const end = start + 25200000;
   writeFileSync(path, text);

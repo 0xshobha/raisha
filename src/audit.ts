@@ -196,13 +196,22 @@ export function parseAudit(text: string, filePath: string, now: number): Audit |
       row.pass !== out.passes ||
       typeof row.elapsedMs !== 'number' ||
       !Number.isSafeInteger(row.elapsedMs) ||
-      row.elapsedMs < elapsed ||
-      row.event === 'interrupted'
+      row.elapsedMs < elapsed
     )
       return reject('Invalid event, session, batch number or elapsed clock');
     const at = Date.parse(row.at);
-    if (!Number.isFinite(at) || at < previous || at - previous > 1200000 || at > now + 1000)
-      return reject('Invalid timestamp, reversed clock or event gap over 20 minutes');
+    if (!Number.isFinite(at) || at < previous || at > now + 1000)
+      return reject('Invalid timestamp or reversed clock');
+    const gap = at - previous;
+    if (gap > 1200000)
+      return reject(
+        'No events for ' +
+          (gap / 60000).toFixed(2) +
+          ' minutes before ' +
+          row.at +
+          '. The limit is 20 minutes. Only earlier reviews count.',
+      );
+    if (row.event === 'interrupted') return reject('Worker recorded an interruption at ' + row.at);
     previous = at;
     elapsed = row.elapsedMs;
     out.last = row.at;
