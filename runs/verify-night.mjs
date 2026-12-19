@@ -4,7 +4,7 @@ import { parseAudit } from '../src/audit.ts';
 import { logName, replayNight } from '../showcase/replay.ts';
 import sample from '../src/sample-review.json' with { type: 'json' };
 
-const bytes = readFileSync(new URL('../showcase/public/' + logName, import.meta.url));
+const bytes = readFileSync(new URL('../runs/verified/' + logName, import.meta.url));
 const text = bytes.toString('utf8');
 const start = JSON.parse(text.split('\n', 1)[0]);
 assert.equal(start.hash, sample.shift.hash);

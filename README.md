@@ -6,7 +6,7 @@ Wake up to a tested patch you can review. Raisha checks one trusted numerical mo
 
 **1,800 minutes observed → 30 minutes expected.** The sample delivery app displayed seconds as minutes. Its only test checked zero. The new regression failed on the original and passed on the proposal. All seven sample cases passed after the change. The legacy client stayed untouched because its unit was undocumented.
 
-[Check your own issue](https://raisha.onrender.com/) · [Replay the night](https://raisha.onrender.com/#night) · [Read the timestamped log](showcase/public/8ac33d6dbd9cfda0.jsonl) · [Inspect the original decision](runs/review.md)
+[Check your own issue](https://raisha.onrender.com/) · [Replay the night](https://raisha.onrender.com/#night) · [Read the timestamped log](runs/verified/8ac33d6dbd9cfda0.jsonl) · [Inspect the original decision](runs/review.md)
 
 | Stage | What happened | Evidence |
 |---|---|---|
@@ -14,7 +14,7 @@ Wake up to a tested patch you can review. Raisha checks one trusted numerical mo
 | Repair | Tirion edited an isolated copy. The regression failed before and passed after. | [Proposed diff](https://github.com/0xshobha/raisha/pull/1/files) |
 | Recover | A new process resumed at review. One patch survived. The reviewer held it for analysis. | [Short restart](runs/restart.md) |
 | Check | SonarQube passed the proposal separately on December 18. The owner decides whether to merge. | [Candidate 1c40191](https://github.com/0xshobha/raisha/runs/155236232531) · [Current main](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) |
-| Audit | Omega reviewed 29 batches over seven hours. The original missed 8,698 of 8,700 inputs. The proposal missed zero. | [Full log](showcase/public/8ac33d6dbd9cfda0.jsonl) |
+| Audit | Omega reviewed 29 batches over seven hours. The original missed 8,698 of 8,700 inputs. The proposal missed zero. | [Full log](runs/verified/8ac33d6dbd9cfda0.jsonl) |
 
 **Replay offline with Node 24** from the repository root, without credentials or an install.
 
@@ -81,7 +81,7 @@ flowchart TD
   class H hold
 ```
 
-Omega checkpoints the workflow. In the [short restart test](runs/restart.md), the worker resumed at review with the same patch. The [overnight audit](showcase/public/8ac33d6dbd9cfda0.jsonl) ran separately. The [historical main check](https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c) covers only that revision. Check [SonarQube](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) against the exact main SHA you are reviewing.
+Omega checkpoints the workflow. In the [short restart test](runs/restart.md), the worker resumed at review with the same patch. The [overnight audit](runs/verified/8ac33d6dbd9cfda0.jsonl) ran separately. The [historical main check](https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c) covers only that revision. Check [SonarQube](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) against the exact main SHA you are reviewing.
 
 ## Run locally
 

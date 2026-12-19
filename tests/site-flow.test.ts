@@ -24,7 +24,7 @@ test('public site preserves the recorded decision and removes stale passes when 
     assert.equal(init.credentials, 'omit');
     if (!available) return Response.json({ message: 'Unavailable' }, { status: 503 });
     if (url.endsWith('.jsonl'))
-      return new Response(corrupted ? 'incomplete' : readFileSync('showcase/public' + url, 'utf8'));
+      return new Response(corrupted ? 'incomplete' : readFileSync('runs/verified' + url, 'utf8'));
     if (url === 'https://api.github.com/repos/0xshobha/raisha/commits/main')
       return Response.json({ sha: head });
     if (url === '/api/check') return Response.json(check(String(init.body)));
