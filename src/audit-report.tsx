@@ -109,6 +109,33 @@ export function auditReport({ report: r, intervals }: ReturnType<typeof replayEv
               The regression test failed on the original and passed on the proposed fix. Cloud gate not
               checked by this replay. Check the exact candidate commit before making a release decision.
             </p>
+            {r.gateRecord && (
+              <aside>
+                <h2>Recorded candidate check</h2>
+                <strong className={r.complete && !r.gateRecord.held ? 'good' : ''}>
+                  {r.gateRecord.humanReview} for human review · {r.gateRecord.held} held
+                </strong>
+                <p>
+                  {r.gateRecord.matched} of {r.reviewed} batches recorded a pass for the same commit. Repeated
+                  reads of one check count as one analysis.
+                </p>
+                <div style={{ overflowWrap: 'anywhere' }}>
+                  Candidate<code>{r.gateRecord.candidate}</code>Recorded source
+                  <code>{r.gateRecord.source}</code>
+                </div>
+                <details>
+                  <summary>Inspect each recorded decision</summary>
+                  <ol style={{ display: 'block' }}>
+                    {r.gateRecord.batches.map((b, i) => (
+                      <li style={{ height: 'auto', background: 'transparent' }} key={intervals[i].from}>
+                        Batch {i + 1} · {b.checkedAt ? utc(b.checkedAt) + ' UTC' : 'No check time'} ·{' '}
+                        {b.state} · {b.decision}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              </aside>
+            )}
             <table>
               <caption>Reviewed batches · 300 inputs each</caption>
               <thead>

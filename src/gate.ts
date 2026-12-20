@@ -6,6 +6,7 @@ type GateResult = {
   url?: string;
   analysisId?: string;
   checkedAt?: string;
+  checkedRevision?: string;
 };
 const pending = (reason: string): GateResult => ({ state: 'pending', reason });
 const latestSchema = z.object({
@@ -99,7 +100,7 @@ export async function checkGate(
       encodeURIComponent(project) +
       '&branch=' +
       encodeURIComponent(branch);
-    const details = { url, analysisId, checkedAt: new Date().toISOString() };
+    const details = { url, analysisId, checkedRevision: revision, checkedAt: new Date().toISOString() };
     if (gate.status === 'OK') return { ...details, state: 'passed', reason: 'Quality gate passed' };
     return {
       ...details,

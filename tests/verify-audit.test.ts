@@ -115,6 +115,89 @@ test('offline replay requires matching Git files, regression, measurements, elap
   assert.match(preview, /Incomplete · stalled · 1\/29/);
   assert.doesNotMatch(preview, /300–599/);
   assert.equal(partial.replayedInputs, 300);
+  // Keep the test working tree at the original while building an exact child from Git blobs.
+  for (const name of ['estimate.mjs', 'regression.test.mjs']) {
+    const blob = git('hash-object', '-w', join(candidate, name));
+    git('update-index', '--add', '--cacheinfo', '100644,' + blob + ',sample/' + name);
+  }
+  const sha = git(
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.invalid',
+    'commit-tree',
+    git('write-tree'),
+    '-p',
+    baseRevision,
+    '-m',
+    'Candidate',
+  );
+  const source = 'https://github.com/owner/project/runs/123';
+  const record = rows.slice(0, 15).map((x) => JSON.parse(x));
+  const verification = record.find((x) => x.event === 'verification');
+  const vote = record.at(-1);
+  const decision = 'HUMAN REVIEW · exact commit only';
+  record[0].target = { sha, source };
+  const gate = {
+    state: 'passed',
+    checkedRevision: sha,
+    url: source,
+    checkedAt: verification.at,
+    completedAt: verification.at,
+  };
+  const candidateProof = {
+    shift: record[0].id,
+    base: baseRevision,
+    candidate: sha,
+    patchSha256: hash,
+    beforeFailures: 5,
+    passed: 7,
+    regression: 'failed on original, passed on proposal',
+    source,
+    gate,
+    decision,
+  };
+  Object.assign(verification, { candidateProof, isolatedCandidateGate: 'passed', decision });
+  Object.assign(vote, { review: 'REVIEW', decision });
+  const encode = () => record.map((x) => JSON.stringify(x)).join('\n') + '\n';
+  assert.equal(replay(encode()).gateRecord?.matched, 1);
+  assert.match(auditReport(replayEvidence(path, candidate, repo)), /1 for human review · 0 held/);
+  const change = (key: string, val: unknown) =>
+    encode().replace(
+      JSON.stringify(key) + ':' + JSON.stringify(gate[key as keyof typeof gate]),
+      JSON.stringify(key) + ':' + JSON.stringify(val),
+    );
+  assert.throws(() => replay(change('checkedRevision', baseRevision)), /wrong revision/);
+  assert.throws(() => replay(change('checkedAt', '2024-12-31T23:59:59Z')), /outside batch/);
+  assert.throws(() => replay(change('completedAt', '2025-01-02T00:00:00Z')), /time mismatch/);
+  assert.throws(() => replay(change('url', source + '4')), /source or time/);
+  assert.throws(
+    () => replay(encode().replace('"beforeFailures":5', '"beforeFailures":6')),
+    /evidence mismatch/,
+  );
+  vote.review = 'HOLD';
+  assert.throws(() => replay(encode()), /decision mismatch/);
+  vote.decision = 'HOLD';
+  assert.equal(replay(encode()).gateRecord?.held, 1);
+  gate.state = verification.isolatedCandidateGate = 'pending';
+  assert.throws(() => replay(encode()), /decision mismatch/);
+  candidateProof.decision = verification.decision = 'HOLD';
+  assert.equal(replay(encode()).gateRecord?.matched, 0);
+  vote.review = 'REVIEW';
+  vote.decision = verification.decision = candidateProof.decision = decision;
+  gate.state = verification.isolatedCandidateGate = 'passed';
+  candidateProof.source = record[0].target.source = 'proposal';
+  Object.assign(gate, {
+    analysisId: 'abc',
+    url: 'https://sonarcloud.io/dashboard?id=project&branch=proposal',
+  });
+  assert.equal(replay(encode()).gateRecord?.humanReview, 1);
+  gate.url = 'https://sonarcloud.io/dashboard?id=project&branch=main';
+  assert.throws(() => replay(encode()), /matching branch/);
+  record[0].target.sha = baseRevision;
+  assert.throws(() => replay(encode()), /commit mismatch/);
+  delete record[0].target;
+  assert.throws(() => replay(encode()), /Missing gate target/);
   assert.throws(() => replay(text + '{'), /Unfinished/);
   assert.throws(() => replay(text.replace('"actual":2', '"actual":3')), /Measurement/);
   assert.throws(

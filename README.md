@@ -367,7 +367,7 @@ From a Git checkout containing the logged base commit and its unchanged `sample/
 pnpm shift verify-audit runs/<session>.jsonl .raisha/<shift-id>/candidate
 ```
 
-This reads a snapshot of the log. It compares the sample tree and proposal fingerprint, repeats the regression in a sandbox and replays each reviewed range against both versions. It checks the miss counts and first mismatch examples. The output includes the log hash and elapsed time. No provider credentials or owner database are needed.
+This reads a snapshot of the log. It compares the sample tree and proposal fingerprint, repeats the regression in a sandbox and replays each reviewed range against both versions. It checks the miss counts and first mismatch examples. The output includes the log hash and elapsed time. When the log names a candidate, keep that commit and its parent in the local Git object store. Replay checks the parent, changed files, saved patch, contract results, check times and reviewer decisions. The optional `gateRecord` summarizes what the log says. A repeated read of one GitHub check is still one analysis. Replay makes no cloud requests and grants no release approval. No provider credentials or owner database are needed.
 
 Exit 0 requires a completed seven-hour record and zero candidate misses. Exit 2 means the reviewed portion matched but the run is still incomplete. Exit 1 indicates a mismatch, interruption, remaining candidate misses or a failed check. A replay checks consistency. It cannot authenticate the timestamps, prove who ran the agents or confirm a cloud decision.
 
