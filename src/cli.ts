@@ -25,6 +25,13 @@ async function startShift() {
   return create(request, correctOnce);
 }
 async function main() {
+  if (command === 'maintain' && arg && words.length === 1) {
+    const { maintain } = await import('./maintenance-runner.ts');
+    const report = await maintain(arg, words[0]);
+    console.log(JSON.stringify(report, null, 2));
+    if (report.decision === 'HOLD') process.exitCode = 2;
+    return;
+  }
   if (command === 'findings' && !arg) {
     console.log(JSON.stringify(await findings(sourceScope()), null, 2));
     return;

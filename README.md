@@ -314,6 +314,29 @@ pnpm shift show <id>
 
 Compare the patch SHA-256 and count the `intent`, `patch` and `after` events. Each should appear once. Omega resumes at the saved step. An interrupted model call may repeat. An uncertain write stays on hold for inspection. A process lock prevents two workers from starting the same shift. A failed provider step can be retried from its last safe checkpoint. See the [record of a real restart](runs/restart.md).
 
+## Run six maintenance checks
+
+`pnpm shift maintain plan.json ../review-01` runs six read-only tools through Omega. It writes a private morning report, one result per tool, the checkpoint and the journal. Open `../review-01/morning.md` first. Use a new output directory for each run. A failed check or missing evidence means HOLD (exit 2). An invalid plan or incomplete run exits 1. Exit 0 means the report is ready for a human. Nothing installs, posts, pushes or merges automatically.
+
+Use a trusted Raisha checkout with its locked dependencies, Node 24 and Bubblewrap. Put the plan outside version control. For example, use an absolute path in place of `plan.json`. Review the candidate installation separately and point to its real `node_modules` directory. The runner reads the selected Git objects and mounts only the selected sources and dependencies read-only in network-isolated test processes. Use only trusted source revisions and package trees. Other repositories and arbitrary shell commands are unsupported.
+
+Example plan for the December 20 merge, with one synthetic draft and a separately prepared Omega 1.8.3 installation.
+
+```json
+{
+  "revision": "0ce88bb35b33695526c6e9fea9f6ccc2c434aa89",
+  "previous": "adf15ddb423bf7f9ba00b6a29c74a623c5b1e5d5",
+  "candidateModules": "../omega-trial/node_modules",
+  "attempts": 3,
+  "issues": [{"text":"Steps to reproduce: request a retry\nExpected: 2000 ms\nActual: 2 ms"}],
+  "audit": "runs/verified/8ac33d6dbd9cfda0.jsonl"
+}
+```
+
+The issue form regression and SonarQube main analysis must match the selected source. The dependency comparison runs the same recovery test against both installations. Repeated link tests flag inconsistent outcomes. The issue desk groups exact duplicate drafts and identifies missing details. You can give it a public issue URL in a `github` field instead of `text`. It keeps the question local. The audit reader checks recorded timing and counts. Use `verify-audit` for an independent replay. The documentation check compares added and removed package scripts against README commands.
+
+The tests use controlled provider responses. Only the public SonarQube lookup and optional GitHub URLs require network access. No model runs here. The report applies to the recorded inputs only. Rerun after changes.
+
 ## Compare a candidate with SonarQube
 
 Run `pnpm demo:gate` to reproduce the [two checks](runs/morning-report.md) without a model. It needs network access to public GitHub checks and the same Linux setup as the restart drill. A shallow clone or a clone without the candidate object may need `git fetch --no-tags https://github.com/0xshobha/raisha.git 1c40191fb9104808e12ff47b1235a6e89405e882`. The command never checks out a branch. An unavailable check leaves the result on hold and exits with an error.

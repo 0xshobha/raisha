@@ -16,6 +16,10 @@ export const ConfigSchema = z.object({
 });
 
 export function sandbox(dir: string, args: string[]): { code: number | null; out: string } {
+  return isolatedNode(dir, args);
+}
+
+export function isolatedNode(dir: string, args: string[], modules?: string) {
   const result = spawnSync(
     '/usr/bin/bwrap',
     [
@@ -43,6 +47,7 @@ export function sandbox(dir: string, args: string[]): { code: number | null; out
       '--ro-bind',
       resolve(dir),
       '/work',
+      ...(modules ? ['--ro-bind', modules, '/node_modules'] : []),
       '--chdir',
       '/work',
       '--clearenv',
@@ -132,10 +137,7 @@ export function regression(original: string, dir: string): RegressionResult {
     return {
       red: red.code === 1 && red.out.includes('ERR_ASSERTION'),
       green:
-        green.code === 0 &&
-        passes >= 2 &&
-        /^# skipped 0$/m.test(green.out) &&
-        /^# todo 0$/m.test(green.out),
+        green.code === 0 && passes >= 2 && /^# skipped 0$/m.test(green.out) && /^# todo 0$/m.test(green.out),
       before: red.out.trim(),
       after: green.out.trim(),
     };
