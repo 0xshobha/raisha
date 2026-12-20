@@ -7,6 +7,8 @@ import { measure } from './probe.ts';
 import { runCrew } from './workflow.ts';
 import { patchDiff } from './repair.ts';
 import { auditDirectory } from './audit.ts';
+import { assertCandidateUnchanged, inspectGate, type GateTarget } from './review-gate.ts';
+import { preflight } from './candidate.ts';
 import { checkGate } from './gate.ts';
 
 const interval = 15 * 60_000;
@@ -36,7 +38,7 @@ function scan(s: Shift, dir: string, copy: 'original' | 'candidate', pass: numbe
 }
 
 type Log = (event: string, data?: object) => void;
-async function audit(s: Shift, session: string, pass: number, log: Log) {
+async function audit(s: Shift, session: string, pass: number, log: Log, target?: GateTarget) {
   verifyPatch(s);
   const id = session + '-' + pass;
   const dir = join(folder(s.id), id);
@@ -45,8 +47,10 @@ async function audit(s: Shift, session: string, pass: number, log: Log) {
   const measurements = { fromSeconds: pass * 300, toSeconds: pass * 300 + 299, baseline };
   log('baseline', measurements);
   let checked = false;
+  let verdict = 'HOLD';
   const review = await runCrew({
     audit: true,
+    gateReview: !!target,
     id,
     dir,
     question:
@@ -56,7 +60,17 @@ async function audit(s: Shift, session: string, pass: number, log: Log) {
       log('investigation', { assessment });
       const candidate = scan(s, dir, 'candidate', pass);
       const baseGate = await checkGate(process.env.SONAR_PROJECT_KEY, s.revision);
-      const facts = { ...measurements, candidate, baseGate, isolatedCandidateGate: 'pending' };
+      const proof = target ? await inspectGate(s, target) : undefined;
+      verifyPatch(s);
+      const facts = {
+        ...measurements,
+        candidate,
+        baseGate,
+        isolatedCandidateGate: proof?.gate.state ?? 'pending',
+        candidateProof: proof,
+        decision: candidate.misses || !proof ? 'HOLD' : proof.decision,
+      };
+      verdict = facts.decision;
       log('verification', facts);
       checked = true;
       return JSON.stringify(facts);
@@ -65,12 +79,18 @@ async function audit(s: Shift, session: string, pass: number, log: Log) {
     progress: (step, detail) => log('omega', { step, detail }),
   });
   if (!checked) throw new Error('Missing verification');
-  log('review', { review });
+  if (target) {
+    assertCandidateUnchanged(s, target);
+    const vote = review === 'REVIEW' ? 'REVIEW' : 'HOLD';
+    log('review', { review: vote, decision: vote === 'REVIEW' ? verdict : 'HOLD' });
+  } else log('review', { review });
 }
 
-export async function watch(id: string) {
+export async function watch(id: string, target?: GateTarget) {
   const s = load(id);
   if (
+    s.id !== id ||
+    s.owner === 'discard' ||
     !s.sample ||
     !s.hash ||
     !s.review ||
@@ -79,6 +99,7 @@ export async function watch(id: string) {
     !s.regression.green
   )
     throw new Error('Use a completed sample repair with a verified regression.');
+  if (target) preflight(id, target.sha);
   const session = randomBytes(8).toString('hex');
   const runs = auditDirectory();
   mkdirSync(runs, { recursive: true, mode: 0o700 });
@@ -103,6 +124,7 @@ export async function watch(id: string) {
   };
   log('start', {
     streamRetries: 2,
+    target,
     baseRevision: s.revision,
     hash: s.hash,
     digest: s.digest,
@@ -114,7 +136,7 @@ export async function watch(id: string) {
       if (Date.now() - previous > 20 * 60_000 || elapsed() - pass * interval > 5 * 60_000)
         throw new Error('Schedule interrupted');
       previous = Date.now();
-      await audit(s, session, pass, log);
+      await audit(s, session, pass, log, target);
     }
     log('finished', { passes: pass, inputs: pass * 300 });
   } catch {
