@@ -8,6 +8,7 @@ import { create, target } from './assignment.ts';
 import { work, resetFailure } from './engine.ts';
 import { list, load } from './store.ts';
 import { draftRequest, issueDesk, IssueError, originRepo } from './github.ts';
+import { gateTarget, reviewGate } from './review-gate.ts';
 import { watch } from './watch.ts';
 
 const [command, arg, ...words] = process.argv.slice(2);
@@ -109,7 +110,14 @@ async function main() {
     if (shift.state !== 'review') process.exitCode = 1;
     return;
   }
-  if (command === 'watch' && arg) return watch(arg);
+  if (command === 'review-gate' && arg && words.length === 2) {
+    const result = await reviewGate(arg, gateTarget(words[0], words[1]));
+    console.log(JSON.stringify(result, null, 2));
+    if (result.decision === 'HOLD') process.exitCode = 1;
+    return;
+  }
+  if (command === 'watch' && arg && (words.length === 0 || words.length === 2))
+    return watch(arg, words.length ? gateTarget(words[0], words[1]) : undefined);
   if (command === 'show' && arg) return console.log(JSON.stringify(load(arg), null, 2));
   if ((command === 'issues' || command === 'triage') && !arg) {
     const desk = await issueDesk(await originRepo());
@@ -138,7 +146,7 @@ main().catch((error) => {
     console.error(
       'Patch export failed. Use a reviewed proposal with passing local checks, its Git repository and a new .patch filename.',
     );
-  else if (command === 'preflight' || command === 'gate')
+  else if (command === 'preflight' || command === 'gate' || command === 'review-gate')
     console.error(
       'Could not verify the proposal. Check the shift ID, target, parent commit, exact file changes and sandbox tests.',
     );

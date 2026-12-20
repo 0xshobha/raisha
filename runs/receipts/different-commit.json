@@ -1,0 +1,71 @@
+{
+  "session": "gate-d013741b43054203",
+  "shift": "6f1cbc38f8171bd4",
+  "base": "f61cbb621302a1daafc84ffdeba9e80196aecb96",
+  "candidate": "1c40191fb9104808e12ff47b1235a6e89405e882",
+  "patchSha256": "4296a49bd39be8ba95d761a7a827193a7cd5328ad5756b804e396d659b66b3f2",
+  "beforeFailures": 5,
+  "passed": 7,
+  "regression": "failed on original, passed on proposal",
+  "source": "https://github.com/0xshobha/raisha/runs/156155682141",
+  "gate": {
+    "url": "https://github.com/0xshobha/raisha/runs/156155682141",
+    "checkedAt": "2026-12-20T10:01:09.362Z",
+    "completedAt": "2026-12-20T09:25:37Z",
+    "checkedRevision": "adf15ddb423bf7f9ba00b6a29c74a623c5b1e5d5",
+    "state": "pending",
+    "reason": "SonarQube checked a different commit"
+  },
+  "decision": "HOLD",
+  "events": [
+    {
+      "step": "input",
+      "detail": "workflow.step.started · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:00:41.466Z"
+    },
+    {
+      "step": "input",
+      "detail": "workflow.step.finished · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:00:41.473Z"
+    },
+    {
+      "step": "inspect",
+      "detail": "workflow.step.started · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:00:41.485Z"
+    },
+    {
+      "step": "inspect",
+      "detail": "workflow.step.retrying · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:00:44.888Z"
+    },
+    {
+      "step": "inspect",
+      "detail": "workflow.step.retrying · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:00:54.953Z"
+    },
+    {
+      "step": "inspect",
+      "detail": "workflow.step.finished · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:01:08.111Z"
+    },
+    {
+      "step": "verify",
+      "detail": "workflow.step.started · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:01:08.118Z"
+    },
+    {
+      "step": "verify",
+      "detail": "workflow.step.finished · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:01:09.972Z"
+    },
+    {
+      "step": "review",
+      "detail": "workflow.step.started · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:01:09.977Z"
+    },
+    {
+      "step": "review",
+      "detail": "workflow.step.finished · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:01:12.072Z"
+    },
+    {
+      "step": "final",
+      "detail": "workflow.step.started · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:01:12.085Z"
+    },
+    {
+      "step": "final",
+      "detail": "workflow.step.finished · workflow_run_372a4d54-0257-49ab-8ef2-eacc4f151668 · 2026-12-20T10:01:12.089Z"
+    }
+  ],
+  "reviewer": "HOLD"
+}

@@ -85,7 +85,7 @@ function eligiblePrefix(s: Shift) {
   return prefix;
 }
 
-export function matchesCandidate(s: Shift, sha: string, git: Git): boolean {
+export function matchesCandidate(s: Shift, sha: string, git: Git = readGit): boolean {
   const prefix = eligiblePrefix(s);
   if (prefix === false || !/^[0-9a-f]{40}$/.test(sha) || sha === s.revision) return false;
   try {
@@ -110,9 +110,7 @@ function matchesTree(s: Shift, tree: string, prefix: string, git: Git) {
   return [s.baseline, s.after].every(
     (rows) =>
       rows?.length === contract.cases.length &&
-      contract.cases.every(
-        (item, i) => item.input === rows[i]?.input && item.expected === rows[i]?.expected,
-      ),
+      contract.cases.every((item, i) => item.input === rows[i]?.input && item.expected === rows[i]?.expected),
   );
 }
 

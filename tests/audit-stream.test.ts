@@ -6,7 +6,12 @@ import { tmpdir } from 'node:os';
 import { runCrew } from '../src/workflow.ts';
 
 // Exercise the actual Omega runner with controlled chat-completions streams.
-function replay(t: TestContext, replies: (string | null | Error)[], audit: boolean) {
+function replay(
+  t: TestContext,
+  replies: (string | null | Error)[],
+  audit: boolean,
+  replaySafeVerification = false,
+) {
   const dir = mkdtempSync(join(tmpdir(), 'raisha-stream-'));
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'offline-replay';
@@ -32,6 +37,7 @@ function replay(t: TestContext, replies: (string | null | Error)[], audit: boole
     id: 'test-crew',
     dir,
     audit,
+    replaySafeVerification,
     question: 'Review the units',
     evidence: 'One case',
     execute: async () => {
@@ -90,4 +96,11 @@ test('ordinary shifts keep provider recovery without a workflow retry', async (t
   assert.equal(await run.result, 'reviewed');
   assert.deepEqual(run.counts(), [3, 1]);
   assert.deepEqual(run.retries(), []);
+});
+
+test('a checkpointed repair only retries the interrupted review', async (t) => {
+  const run = replay(t, ['investigation', new TypeError('fetch failed'), 'reviewed'], false, true);
+  assert.equal(await run.result, 'reviewed');
+  assert.deepEqual(run.counts(), [3, 1]);
+  assert.deepEqual(run.retries(), ['review:workflow.step.retrying']);
 });
