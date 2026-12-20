@@ -55,15 +55,19 @@ export function auditReport({ report: r, intervals }: ReturnType<typeof replayEv
         <body>
           <main>
             <header>
-              <b>RAISHA / OFFLINE REPLAY</b>
+              <b>RAISHA · OFFLINE REPLAY</b>
               <strong className={r.complete && !r.candidateMisses ? 'good' : ''}>
                 {state} · {r.reviewed}/29 batches
               </strong>
             </header>
-            <h1>Delivery time in minutes</h1>
+            <h1>
+              {r.candidateMisses
+                ? 'Keep the patch on hold'
+                : 'One patch, replayed across ' + count(r.replayedInputs) + ' inputs'}
+            </h1>
             <p>
-              Each input is a duration in seconds. The estimate should round up to the next whole minute
-              when needed.
+              Each input is a duration in seconds. The estimate should round up to the next whole minute when
+              needed. Errors count incorrect outputs from the same function.
             </p>
             <section>
               <div>
@@ -103,7 +107,7 @@ export function auditReport({ report: r, intervals }: ReturnType<typeof replayEv
             </header>
             <p>
               The regression test failed on the original and passed on the proposed fix. Cloud gate not
-              checked by this replay.
+              checked by this replay. Check the exact candidate commit before making a release decision.
             </p>
             <table>
               <caption>Reviewed batches · 300 inputs each</caption>
@@ -131,8 +135,8 @@ export function auditReport({ report: r, intervals }: ReturnType<typeof replayEv
             <footer>
               Log window (UTC) · {utc(r.started)} to {utc(r.last)} · {r.retries} retries
               <p>
-                Replay checks the recorded measurements. It cannot authenticate the clock or identify who
-                ran the agents.
+                Replay checks the recorded measurements. It cannot authenticate the clock or identify who ran
+                the agents.
               </p>
               Base revision<code>{r.base}</code>Proposal SHA-256<code>{r.proposalSha256}</code>Log SHA-256
               <code>{r.logSha256}</code>

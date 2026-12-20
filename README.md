@@ -1,5 +1,9 @@
 # Raisha
 
+**Seven tests passed. Raisha still held the patch.** When we stopped the worker, Omega resumed review with one saved Tirion patch. The passing SonarQube check covered the base. The proposal needed its own analysis.
+
+[Read the morning report](runs/morning-report.md) · [Compare the two checks](runs/morning-report.md#which-green-check-can-we-use) · [Run the restart drill](#interrupt-and-recover)
+
 ![Raisha delivery sample with the 1,800-minute estimate corrected to 30 minutes](docs/raisha.jpg)
 
 Wake up to a tested patch you can review. Raisha checks one trusted numerical module overnight. You decide what ships.
@@ -12,7 +16,7 @@ Wake up to a tested patch you can review. Raisha checks one trusted numerical mo
 |---|---|---|
 | Investigate | Omega used the measured failure to review the delivery contract. | [Recorded review](https://raisha.onrender.com/review.html) |
 | Repair | Tirion edited an isolated copy. The regression failed before and passed after. | [Proposed diff](https://github.com/0xshobha/raisha/commit/1c40191fb9104808e12ff47b1235a6e89405e882) |
-| Recover | A new process resumed at review. One patch survived. The reviewer held it for analysis. | [Short restart](runs/restart.md) |
+| Recover | A new process resumed at review. One patch survived. The reviewer held it for analysis. | [Short restart](src/sample-restart.json#L64-L92) |
 | Check | SonarQube passed the proposal separately on December 18. The owner decides whether to merge. | [Candidate 1c40191](https://github.com/0xshobha/raisha/runs/155236232531) · [Current main](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) |
 | Audit | Omega reviewed 29 batches over seven hours. The original missed 8,698 of 8,700 inputs. The proposal missed zero. | [Full log](runs/verified/8ac33d6dbd9cfda0.jsonl) |
 
@@ -289,6 +293,12 @@ Open the file in a browser to play the briefing, ask written questions, inspect 
 
 ## Interrupt and recover
 
+With Node 24, Linux, Bubblewrap and the locked dependencies installed, run `pnpm demo:restart`. It uses the real Omega runner, a fixture model and a saved patch. No credentials are needed. It interrupts a disposable process at the review checkpoint and starts a second process. The command checks the two PIDs, shared workflow lineage, patch hash, one write, one resume and seven passes. It removes its temporary workspace when done.
+
+For a separate live repair use `pnpm demo:restart --live` with Tirion and model access configured. Provider calls can incur charges. A checkpointed reviewer may retry a broken stream or a failed network read twice. This does not repeat verification or patch generation. [Inspect the live drill](runs/receipts/restart-dec20.jsonl).
+
+### Recover an existing shift
+
 On startup the server checks the 30 most recent shifts and handles at most one interrupted web assignment. It can finish a local check once within an hour of creation if the source and snapshot still match. It reuses saved measurements and leaves an unfinished cloud gate pending. It holds an uncertain edit for inspection without calling Tirion again. CLI runs, older records without a web marker and model calls need manual recovery.
 
 ```sh
@@ -304,11 +314,25 @@ pnpm shift show <id>
 
 Compare the patch SHA-256 and count the `intent`, `patch` and `after` events. Each should appear once. Omega resumes at the saved step. An interrupted model call may repeat. An uncertain write stays on hold for inspection. A process lock prevents two workers from starting the same shift. A failed provider step can be retried from its last safe checkpoint. See the [record of a real restart](runs/restart.md).
 
+## Compare a candidate with SonarQube
+
+Run `pnpm demo:gate` to reproduce the [two checks](runs/morning-report.md) without a model. It needs network access to public GitHub checks and the same Linux setup as the restart drill. A shallow clone or a clone without the candidate object may need `git fetch --no-tags https://github.com/0xshobha/raisha.git 1c40191fb9104808e12ff47b1235a6e89405e882`. The command never checks out a branch. An unavailable check leaves the result on hold and exits with an error.
+
+For your own completed repair, set `SONAR_PROJECT_KEY` and provide the exact candidate commit plus either an analyzed branch name or a public GitHub SonarCloud check URL. With Omega and model access configured, run
+
+```sh
+pnpm shift review-gate <id> <40-character-commit-sha> <branch-or-check-url>
+```
+
+The verification step repeats the regression, matches the saved patch and checks the revision. A branch lookup checks the latest analysis twice. A GitHub run must match the official SonarCloud app, project, check and full SHA. A historical pass only applies to that commit. The reviewer can withhold a recommendation. It cannot override a failed or missing check. The private `gate-*/report.json` next to the original shift contains the evidence and decision. This read-only review leaves the original hold, owner choice and branch unchanged. Use the separate `gate` command below to update a shift from a branch analysis.
+
 ## Overnight check
 
 ```sh
 pnpm shift watch <completed-sample-repair-id>
 ```
+
+To check the same candidate in every batch, append `<40-character-commit-sha> <branch-or-check-url>` to the watch command. Each review logs its own gate evidence. Without those arguments the isolated gate remains pending. The published December 18 log used the original untargeted mode.
 
 Leave the host awake. A separate crew checks 29 disjoint batches of 300 integer inputs over seven hours. Every 15 minutes it checks the patch digest, measures the original, checks the candidate, requests the base gate if configured and records the review. The first batch runs immediately. If a model stream breaks mid-answer or a network request throws `TypeError: fetch failed`, Omega retries the affected audit agent at most twice with an eight-second backoff. This policy applies only to the investigator and reviewer. Older logs retain their one-retry limit. Extra calls can incur charges. A retry is logged and never repeats verification. A missing batch, unresolved provider failure or stopped process invalidates the run. Restart with a new log. The default workspace keeps raw audit logs in `runs/`. A custom `RAISHA_HOME` uses its own `runs/` subdirectory for new audits and reads only that location. Older logs remain in place. Raw JSON lines and private journals in `.raisha/` require review before sharing. A partial log proves only the elapsed work.
 

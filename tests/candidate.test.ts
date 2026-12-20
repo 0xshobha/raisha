@@ -5,6 +5,7 @@ import { readFileSync, statSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFi
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
+import { reviewGate } from '../src/review-gate.ts';
 import { create } from '../src/assignment.ts';
 import { exportPatch, preflight, verifyCandidate } from '../src/candidate.ts';
 import { patchDiff } from '../src/repair.ts';
@@ -143,4 +144,34 @@ test('a second contract binds its complete Git trees and reproduces the saved ev
   }));
   assert.equal(stale.state, 'held');
   assert.equal(stale.candidateGate?.state, 'pending');
+  process.env.GEMINI_API_KEY = 'offline';
+  process.env.SONAR_PROJECT_KEY = 'fixture';
+  const prompts: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, opts: RequestInit) => {
+    if (String(url).startsWith('https://sonarcloud.io/'))
+      return Response.json({ analyses: [{ key: 'green', revision: parent }] });
+    prompts.push(String(opts.body));
+    if (prompts.length === 4) writeFileSync(join(candidate, 'units.mjs'), 'export const boxes = () => 0;');
+    const chunk = { choices: [{ index: 0, delta: { content: 'REVIEW' }, finish_reason: 'stop' }] };
+    return new Response('data: ' + JSON.stringify(chunk) + '\n\n', {
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  });
+  const result = await reviewGate(s.id, { sha, source: 'main' });
+  assert.equal(result.decision, 'HOLD');
+  assert.equal(result.reviewer, 'REVIEW');
+  assert.equal(prompts.length, 2);
+  assert.ok(prompts[1].includes(sha) && prompts[1].includes('does not match'));
+  assert.deepEqual(load(s.id), stale);
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(folder(s.id), result.session, 'report.json'), 'utf8')),
+    result,
+  );
+  await assert.rejects(reviewGate(s.id, { sha: extra, source: 'main' }));
+  assert.equal(prompts.length, 2);
+  await t.test('a file changed during the reviewer call invalidates the result', async () => {
+    await assert.rejects(reviewGate(s.id, { sha, source: 'main' }), /Candidate changed during review/);
+    assert.equal(prompts.length, 4);
+    assert.deepEqual(load(s.id), stale);
+  });
 });
