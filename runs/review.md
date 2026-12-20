@@ -1,6 +1,6 @@
 # Why a passing patch stayed on hold
 
-This record describes the December 17 decision. On December 18 the [candidate check passed](https://github.com/0xshobha/raisha/runs/155236232531) on [1c40191 in draft PR #1](https://github.com/0xshobha/raisha/pull/1). The recorded run and audio remain unchanged.
+This record describes the December 17 decision. On December 18 the [candidate check passed](https://github.com/0xshobha/raisha/runs/155236232531) on [commit 1c40191](https://github.com/0xshobha/raisha/commit/1c40191fb9104808e12ff47b1235a6e89405e882). The recorded run and audio remain unchanged.
 
 **1,800 min observed → 30 min expected.** The delivery sample returned seconds unchanged. Its [only test](../sample/estimate.test.mjs) checked zero. The [new regression](proposal/regression.test.mjs) failed on the original and passed on the proposal.
 

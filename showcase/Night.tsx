@@ -10,7 +10,7 @@ const steps = [
     'Tirion',
     'Patch an isolated copy',
     'Round up to minutes. Leave the undocumented client alone.',
-    repo + '/pull/1/files',
+    repo + '/commit/1c40191fb9104808e12ff47b1235a6e89405e882',
   ],
   [
     '03',
