@@ -28,3 +28,29 @@ We interrupted the worker just before the reviewer request. Process 317413 resum
 ## Where this mattered in Raisha
 
 Two React screens linked to a moving draft beside a fixed analysis. A maintainer supplied the failing tests and scoped the edits. Omega called Tirion to pin both links to the analyzed commit. Both tests passed. [Read the repair record](review-links.md), [inspect the separate PR check](https://github.com/0xshobha/raisha/runs/156154514080) or [review the merged change](https://github.com/0xshobha/raisha/pull/2).
+
+
+## The same patch, seven hours later
+
+**Review only [1c40191](https://github.com/0xshobha/raisha/commit/1c40191fb9104808e12ff47b1235a6e89405e882).** On December 20, [Raisha 0ce88bb](https://github.com/0xshobha/raisha/commit/0ce88bb35b33695526c6e9fea9f6ccc2c434aa89) checked that saved patch from 12:11:10 to 19:11:15 UTC. This was a separate run from the restart drill and the earlier overnight audit.
+
+The [first batch](verified/8b5fb3686288f6ed.jsonl#L1-L15) and [last batch](verified/8b5fb3686288f6ed.jsonl#L394-L408) show the same patch and check. All 29 base checks remained pending. All 29 candidate lookups matched [one SonarQube analysis](https://github.com/0xshobha/raisha/runs/155236232531) completed on December 18. Omega referred each batch for human review. No new patch was generated and nothing merged.
+
+The original returned the wrong duration for 8,698 of 8,700 synthetic inputs. It got zero and one right. The proposal missed none. Those are repeated measurements of a single bug. The [second investigation](verified/8b5fb3686288f6ed.jsonl#L22-L23) guessed at rounding. The test gives the precise failure. An input of 300 seconds returned 300 minutes instead of five.
+
+### Check the record locally
+
+Use the [Linux setup](../README.md) and a full Git checkout containing the proposal and its parent. This reads the two saved proposal files from this repository. It runs the regression and both functions in the test sandbox. It also checks each recorded decision against the saved Git objects. The replay cannot establish who was present or authenticate the clock.
+
+```sh
+(
+  set -eu
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  cp -R sample "$scratch/proposal"
+  cp runs/proposal/estimate.mjs runs/proposal/regression.test.mjs "$scratch/proposal/"
+  pnpm --silent shift verify-audit runs/verified/8b5fb3686288f6ed.jsonl "$scratch/proposal"
+)
+```
+
+The log SHA-256 is `da62ae1f097b581b9b38673c8567091d8dd438ef5d9875aca862af5c8243892f`. The offline result reports recorded decisions under `gateRecord`. Use `pnpm demo:gate` separately for a live GitHub lookup.

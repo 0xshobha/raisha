@@ -4,6 +4,8 @@
 
 [Read the morning report](runs/morning-report.md) · [Compare the two checks](runs/morning-report.md#which-green-check-can-we-use) · [Run the restart drill](#interrupt-and-recover)
 
+**December 20 follow-up** · [Trace the candidate through 29 reviews](runs/morning-report.md#the-same-patch-seven-hours-later) · [Inspect the separate seven-hour log](runs/verified/8b5fb3686288f6ed.jsonl)
+
 ![Raisha delivery sample with the 1,800-minute estimate corrected to 30 minutes](docs/raisha.jpg)
 
 Wake up to a tested patch you can review. Raisha checks one trusted numerical module overnight. You decide what ships.
