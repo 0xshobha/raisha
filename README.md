@@ -11,7 +11,7 @@ Wake up to a tested patch you can review. Raisha checks one trusted numerical mo
 | Stage | What happened | Evidence |
 |---|---|---|
 | Investigate | Omega used the measured failure to review the delivery contract. | [Recorded review](https://raisha.onrender.com/review.html) |
-| Repair | Tirion edited an isolated copy. The regression failed before and passed after. | [Proposed diff](https://github.com/0xshobha/raisha/pull/1/files) |
+| Repair | Tirion edited an isolated copy. The regression failed before and passed after. | [Proposed diff](https://github.com/0xshobha/raisha/commit/1c40191fb9104808e12ff47b1235a6e89405e882) |
 | Recover | A new process resumed at review. One patch survived. The reviewer held it for analysis. | [Short restart](runs/restart.md) |
 | Check | SonarQube passed the proposal separately on December 18. The owner decides whether to merge. | [Candidate 1c40191](https://github.com/0xshobha/raisha/runs/155236232531) · [Current main](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) |
 | Audit | Omega reviewed 29 batches over seven hours. The original missed 8,698 of 8,700 inputs. The proposal missed zero. | [Full log](runs/verified/8ac33d6dbd9cfda0.jsonl) |
@@ -26,6 +26,8 @@ node runs/verify-night.mjs
 The separate audit ran from December 18 at 19:24:33 to December 19 at 02:24:36 UTC, 2026. The investigator retried once in batch 24. The audit tested the saved patch. It granted no cloud approval. The replay checks the log fingerprint, sequence and measurements. It cannot independently authenticate model calls or human absence.
 
 With a copy of `review.html`, open it directly in a browser. The saved sample includes the diff, measurements, audio and transcript. No login or worker is needed. To create the file from the included record, run `pnpm build:site` after installing dependencies and open `showcase/dist/review.html`.
+
+[How Omega and Tirion repaired two links that could show the wrong patch](runs/review-links.md)
 
 ## Two incidents from Raisha itself
 
