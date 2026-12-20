@@ -370,11 +370,11 @@ Raisha replays the local checks and builds a repository-root patch in a temporar
 
 In a separate clean checkout at the reported base, run `git apply --check /path/to/proposal.patch` from the repository root. Review the changes before applying or committing them. This export does not check SonarQube or change a held decision.
 
-For local Node test coverage, run the command below from a clean checkout after installing dependencies. It writes `coverage/lcov.info` and an HTML report. Browser interactions are checked separately. This command does not upload results to SonarQube.
+Run `pnpm test:coverage` on Linux after installing dependencies. The command runs the Node tests with two workers and writes `coverage/lcov.info` and an HTML report. Browser checks are separate.
 
-```sh
-pnpm dlx c8@10.1.3 --all --include='src/**/*.ts' --include='src/**/*.tsx' --include='service/**/*.ts' --include='showcase/**/*.ts' --include='showcase/**/*.tsx' --reporter=text --reporter=lcov node --import tsx --test tests/*.test.ts
-```
+[Raisha quality](.github/workflows/quality.yml) tests the pull request head or main commit and saves the LCOV file under that SHA. On this repository, a separate job can send that report to SonarQube Cloud. It uses a short-lived GitHub OIDC token and skips fork pull requests.
+
+For maintainers, verify the test job first. Enable [secretless analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/ci-based-analysis/secretless-analysis/) in the Sonar organization, turn off automatic analysis for Raisha and set the GitHub Actions variable `RAISHA_SONAR_CI` to `true`. Confirm the same SHA and imported coverage in SonarQube. A local report alone cannot establish the cloud gate.
 
 Set `SONAR_PROJECT_KEY` to the key of the project you are reviewing. For [this repository](https://sonarcloud.io/project/overview?id=0xshobha_raisha), use `0xshobha_raisha`. If authentication is required, supply `SONAR_TOKEN` outside the checkout. The base check compares the latest main analysis with the recorded source revision. A green base does not approve a patch. Use a direct child of the recorded base commit with exactly the proposed module and new regression test. Run `preflight` on that local commit to reproduce the results without contacting SonarQube. Once the branch has been analyzed, run `gate` with the same revision.
 
