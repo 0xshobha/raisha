@@ -10,6 +10,7 @@ import { sameFiles } from './candidate.ts';
 import { gitEnv } from './executable.ts';
 import { measure, regression } from './probe.ts';
 import { filesAt, patchDiff } from './repair.ts';
+import { recordedGate } from './recorded-gate.ts';
 import { range } from './watch.ts';
 
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
@@ -34,8 +35,7 @@ function readEvidence(path: string) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   if (!text.endsWith('\n')) throw Error('Unfinished line');
   const audit = parseAudit(text, path, Date.now());
-  if (!audit || audit.status === 'interrupted' || !audit.passes)
-    throw Error('No consistent reviewed prefix');
+  if (!audit || audit.status === 'interrupted' || !audit.passes) throw Error('No consistent reviewed prefix');
   const rows = text
     .trimEnd()
     .split('\n')
@@ -50,13 +50,15 @@ function readEvidence(path: string) {
     elapsedMs,
     logSha256: sha256(bytes),
     baselines: rows.filter((r) => r.event === 'baseline'),
+    reviews: rows.filter((r) => r.event === 'review'),
     checks: rows.filter((r) => r.event === 'verification'),
   };
 }
 
 // Read only a named log and two trusted sample directories. No owner database or model needed.
 export function replayEvidence(path: string, proposal: string, repo = '.') {
-  const { audit, first, elapsedMs, logSha256, baselines, checks } = readEvidence(path);
+  const records = readEvidence(path);
+  const { audit, first, elapsedMs, logSha256, baselines, checks } = records;
   const source = filesAt(join(repo, 'sample'));
   const git = (...args: string[]) =>
     execFileSync('/usr/bin/git', args, {
@@ -82,6 +84,7 @@ export function replayEvidence(path: string, proposal: string, repo = '.') {
     if (sha256(diff) !== first.hash) throw Error('Proposal mismatch');
     const proof = regression(original, candidate);
     if (!proof.red || !proof.green) throw Error('Regression mismatch');
+    const gateRecord = recordedGate(records, git, original, candidate);
     for (let pass = 0; pass < audit.passes; pass++) {
       const before = replayRange(original, pass),
         after = replayRange(candidate, pass);
@@ -111,6 +114,7 @@ export function replayEvidence(path: string, proposal: string, repo = '.') {
         logSha256,
         regression: 'failed before, passed after',
         cloud: 'not checked',
+        gateRecord,
       },
     };
   } finally {

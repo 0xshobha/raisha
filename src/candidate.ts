@@ -31,7 +31,7 @@ export function sameFiles(git: Git, revision: string, prefix: string, files: Map
   });
 }
 
-function exactChange(s: Shift, sha: string, prefix: string, git: Git) {
+export function exactChange(s: Pick<Shift, 'source' | 'revision'>, sha: string, prefix: string, git: Git) {
   const changes = git(
     'diff',
     '--no-relative',

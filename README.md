@@ -4,6 +4,8 @@
 
 [Read the morning report](runs/morning-report.md) · [Compare the two checks](runs/morning-report.md#which-green-check-can-we-use) · [Run the restart drill](#interrupt-and-recover)
 
+**December 20 follow-up** · [Trace the candidate through 29 reviews](runs/morning-report.md#the-same-patch-seven-hours-later) · [Inspect the separate seven-hour log](runs/verified/8b5fb3686288f6ed.jsonl)
+
 ![Raisha delivery sample with the 1,800-minute estimate corrected to 30 minutes](docs/raisha.jpg)
 
 Wake up to a tested patch you can review. Raisha checks one trusted numerical module overnight. You decide what ships.
@@ -314,6 +316,29 @@ pnpm shift show <id>
 
 Compare the patch SHA-256 and count the `intent`, `patch` and `after` events. Each should appear once. Omega resumes at the saved step. An interrupted model call may repeat. An uncertain write stays on hold for inspection. A process lock prevents two workers from starting the same shift. A failed provider step can be retried from its last safe checkpoint. See the [record of a real restart](runs/restart.md).
 
+## Run six maintenance checks
+
+`pnpm shift maintain plan.json ../review-01` runs six read-only tools through Omega. It writes a private morning report, one result per tool, the checkpoint and the journal. Open `../review-01/morning.md` first. Use a new output directory for each run. A failed check or missing evidence means HOLD (exit 2). An invalid plan or incomplete run exits 1. Exit 0 means the report is ready for a human. Nothing installs, posts, pushes or merges automatically.
+
+Use a trusted Raisha checkout with its locked dependencies, Node 24 and Bubblewrap. Put the plan outside version control. For example, use an absolute path in place of `plan.json`. Review the candidate installation separately and point to its real `node_modules` directory. The runner reads the selected Git objects and mounts only the selected sources and dependencies read-only in network-isolated test processes. Use only trusted source revisions and package trees. Other repositories and arbitrary shell commands are unsupported.
+
+Example plan for the December 20 merge, with one synthetic draft and a separately prepared Omega 1.8.3 installation.
+
+```json
+{
+  "revision": "0ce88bb35b33695526c6e9fea9f6ccc2c434aa89",
+  "previous": "adf15ddb423bf7f9ba00b6a29c74a623c5b1e5d5",
+  "candidateModules": "../omega-trial/node_modules",
+  "attempts": 3,
+  "issues": [{"text":"Steps to reproduce: request a retry\nExpected: 2000 ms\nActual: 2 ms"}],
+  "audit": "runs/verified/8ac33d6dbd9cfda0.jsonl"
+}
+```
+
+The issue form regression and SonarQube main analysis must match the selected source. The dependency comparison runs the same recovery test against both installations. Repeated link tests flag inconsistent outcomes. The issue desk groups exact duplicate drafts and identifies missing details. You can give it a public issue URL in a `github` field instead of `text`. It keeps the question local. The audit reader checks recorded timing and counts. Use `verify-audit` for an independent replay. The documentation check compares added and removed package scripts against README commands.
+
+The tests use controlled provider responses. Only the public SonarQube lookup and optional GitHub URLs require network access. No model runs here. The report applies to the recorded inputs only. Rerun after changes.
+
 ## Compare a candidate with SonarQube
 
 Run `pnpm demo:gate` to reproduce the [two checks](runs/morning-report.md) without a model. It needs network access to public GitHub checks and the same Linux setup as the restart drill. A shallow clone or a clone without the candidate object may need `git fetch --no-tags https://github.com/0xshobha/raisha.git 1c40191fb9104808e12ff47b1235a6e89405e882`. The command never checks out a branch. An unavailable check leaves the result on hold and exits with an error.
@@ -344,7 +369,7 @@ From a Git checkout containing the logged base commit and its unchanged `sample/
 pnpm shift verify-audit runs/<session>.jsonl .raisha/<shift-id>/candidate
 ```
 
-This reads a snapshot of the log. It compares the sample tree and proposal fingerprint, repeats the regression in a sandbox and replays each reviewed range against both versions. It checks the miss counts and first mismatch examples. The output includes the log hash and elapsed time. No provider credentials or owner database are needed.
+This reads a snapshot of the log. It compares the sample tree and proposal fingerprint, repeats the regression in a sandbox and replays each reviewed range against both versions. It checks the miss counts and first mismatch examples. The output includes the log hash and elapsed time. When the log names a candidate, keep that commit and its parent in the local Git object store. Replay checks the parent, changed files, saved patch, contract results, check times and reviewer decisions. The optional `gateRecord` summarizes what the log says. A repeated read of one GitHub check is still one analysis. Replay makes no cloud requests and grants no release approval. No provider credentials or owner database are needed.
 
 Exit 0 requires a completed seven-hour record and zero candidate misses. Exit 2 means the reviewed portion matched but the run is still incomplete. Exit 1 indicates a mismatch, interruption, remaining candidate misses or a failed check. A replay checks consistency. It cannot authenticate the timestamps, prove who ran the agents or confirm a cloud decision.
 
@@ -370,11 +395,11 @@ Raisha replays the local checks and builds a repository-root patch in a temporar
 
 In a separate clean checkout at the reported base, run `git apply --check /path/to/proposal.patch` from the repository root. Review the changes before applying or committing them. This export does not check SonarQube or change a held decision.
 
-For local Node test coverage, run the command below from a clean checkout after installing dependencies. It writes `coverage/lcov.info` and an HTML report. Browser interactions are checked separately. This command does not upload results to SonarQube.
+Run `pnpm test:coverage` on Linux after installing dependencies. The command runs the Node tests with two workers and writes `coverage/lcov.info` and an HTML report. Browser checks are separate.
 
-```sh
-pnpm dlx c8@10.1.3 --all --include='src/**/*.ts' --include='src/**/*.tsx' --include='service/**/*.ts' --include='showcase/**/*.ts' --include='showcase/**/*.tsx' --reporter=text --reporter=lcov node --import tsx --test tests/*.test.ts
-```
+[Raisha quality](.github/workflows/quality.yml) tests the pull request head or main commit and saves the LCOV file under that SHA. On this repository, a separate job can send that report to SonarQube Cloud. It uses a short-lived GitHub OIDC token and skips fork pull requests.
+
+For maintainers, verify the test job first. Enable [secretless analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/ci-based-analysis/secretless-analysis/) in the Sonar organization, turn off automatic analysis for Raisha and set the GitHub Actions variable `RAISHA_SONAR_CI` to `true`. Confirm the same SHA and imported coverage in SonarQube. A local report alone cannot establish the cloud gate.
 
 Set `SONAR_PROJECT_KEY` to the key of the project you are reviewing. For [this repository](https://sonarcloud.io/project/overview?id=0xshobha_raisha), use `0xshobha_raisha`. If authentication is required, supply `SONAR_TOKEN` outside the checkout. The base check compares the latest main analysis with the recorded source revision. A green base does not approve a patch. Use a direct child of the recorded base commit with exactly the proposed module and new regression test. Run `preflight` on that local commit to reproduce the results without contacting SonarQube. Once the branch has been analyzed, run `gate` with the same revision.
 
