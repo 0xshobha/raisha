@@ -22,10 +22,11 @@ Run these commands on the repaired checkout with Node 24 and the locked dependen
 
 ```sh
 pnpm exec tsx --test tests/evidence-links.test.ts
-sha256sum showcase/Night.tsx src/SampleGate.tsx
+git show 8b4c3d64dd3fd3207c8d718eceda9f471bda2350:showcase/Night.tsx | sha256sum
+git show 8b4c3d64dd3fd3207c8d718eceda9f471bda2350:src/SampleGate.tsx | sha256sum
 ```
 
-Tirion output fingerprints, in command order
+These fingerprints cover [PR #2](https://github.com/0xshobha/raisha/pull/2) at the repaired revision. [PR #3](https://github.com/0xshobha/raisha/pull/3) added the separate verification tools. Later changes to the replay screen have different bytes.
 
 ```text
 df5070fee475fe51458d881829fb9b259cefdf75509e6279d510ce9117a86580

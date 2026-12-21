@@ -27,6 +27,18 @@ test('public site preserves the recorded decision and removes stale passes when 
       return new Response(corrupted ? 'incomplete' : readFileSync('runs/verified' + url, 'utf8'));
     if (url === 'https://api.github.com/repos/0xshobha/raisha/commits/main')
       return Response.json({ sha: head });
+    if (url.includes('/check-runs/'))
+      return Response.json({
+        app: { id: 12526, slug: 'sonarqubecloud' },
+        id: 155236232531,
+        name: 'SonarCloud Code Analysis',
+        status: 'completed',
+        conclusion: 'success',
+        head_sha: '1c40191fb9104808e12ff47b1235a6e89405e882',
+        output: { title: 'Quality Gate passed' },
+        completed_at: '2026-12-18T15:17:01Z',
+        details_url: 'https://sonarcloud.io/dashboard?id=0xshobha_raisha',
+      });
     if (url === '/api/check') return Response.json(check(String(init.body)));
     assert.equal(url, '/api/quality');
     return Response.json({
@@ -61,6 +73,30 @@ test('public site preserves the recorded decision and removes stale passes when 
   corrupted = false;
   await click('Replay 8,700 inputs');
   assert.match(text('night'), /8,698 original errors → 0 proposal errors/);
+  assert.match(text('night'), /Review 29 of 29/);
+  assert.match(text('night'), /20 Dec 2026/);
+  assert.match(text('night'), /29 reads of one/);
+  assert.doesNotMatch(text('night'), /Show retry/);
+  assert.match(text('decision'), /Hold/);
+  await click('Candidate 1c40191✓ Passed');
+  assert.match(text('decision'), /Human review/);
+  await click('Verify on GitHub');
+  assert.match(text('decision'), /Live GitHub lookupHuman review/);
+  available = false;
+  await click('Check again');
+  assert.match(text('decision'), /HoldCheck unavailable/);
+  assert.doesNotMatch(text('decision'), /Human review/);
+  available = true;
+  await click('Main adf15dd✓ Passed');
+  assert.match(text('decision'), /Omega record/);
+  await click('Show interruption');
+  assert.match(text('recovery'), /SIGKILL/);
+  await click('Show recovery');
+  assert.match(text('recovery'), /1 patch, 1 resume/);
+  await click('Replay from start');
+  await click('Previous experiment · 18–19 Dec');
+  assert.doesNotMatch(text('night'), /Log fingerprint matched/);
+  await click('Replay 8,700 inputs');
   assert.match(text('night'), /Review 24 of 29/);
   const slider = document.querySelector<HTMLInputElement>('#batch')!;
   await act(async () => {

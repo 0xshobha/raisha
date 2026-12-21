@@ -31,7 +31,7 @@
     <header>
       <a class="brand" href="#"><span id="mark"></span>Raisha</a>
       <nav>
-        <a href="#night">Evidence</a><a href="#workflows">Workflows</a><a href="#contract">Your data</a
+        <a href="#night">Evidence</a><a href="#workflows">Workflows</a><a href="#issue">Try an issue</a
         ><a href="https://github.com/0xshobha/raisha">GitHub ↗</a>
       </nav>
     </header>
@@ -39,9 +39,15 @@
       <section class="hero">
         <div class="lead">
           <small>Overnight code review</small>
-          <h1>Wake up to a<br /><em>tested patch.</em></h1>
-          <p>Raisha tests a fix in an isolated copy of one numerical module. You decide what ships.</p>
-          <div id="intake"></div>
+          <h1>Seven tests passed.<br /><em>Still on hold.</em></h1>
+          <p>
+            SonarQube checked a different commit. Raisha held the patch for its own check, even after the
+            worker crashed.
+          </p>
+          <div class="actions firstActions">
+            <a class="cta" href="#decision">Compare two checks ↓</a
+            ><a class="link" href="#recovery">Replay the restart ↓</a>
+          </div>
           <div class="actions">
             <a class="link" href="./review.html">View sample release review →</a
             ><button id="listen" hidden>▶ &nbsp; Hear the original brief</button>
@@ -58,7 +64,45 @@
         </div>
       </section>
       <div class="trim"></div>
+      <section id="decision">
+        <a class="link" href="https://github.com/0xshobha/raisha/blob/main/runs/morning-report.md"
+          >Read the two decisions ↗</a
+        >
+      </section>
       <section id="night"></section>
+      <section id="recovery"></section>
+      <section id="repairs">
+        <small>Supervised work · Raisha’s own code</small>
+        <h2>Two repairs we shipped.</h2>
+        <div class="repairPair">
+          <article>
+            <strong>Review links · PR #2</strong>
+            <p>
+              Two screens sent reviewers to a moving draft. Omega called Tirion to pin both links. Two failing
+              tests passed after the edit.
+            </p>
+            <a href="https://github.com/0xshobha/raisha/blob/main/runs/review-links.md">Repair record ↗</a> ·
+            <a href="https://github.com/0xshobha/raisha/runs/156154514080">Check 8b4c3d6 ↗</a>
+          </article>
+          <article>
+            <strong>Issue form · Sonar rule S9011</strong>
+            <p>
+              The button already worked. Tirion made its submit action explicit. The focused regression passed
+              after a one-line change.
+            </p>
+            <a href="https://github.com/0xshobha/raisha/blob/main/runs/issue-form.md">Repair record ↗</a> ·
+            <a href="https://github.com/0xshobha/raisha/runs/155700001628">Original failure ↗</a>
+          </article>
+        </div>
+        <p>
+          A maintainer scoped each change.
+          <a class="link" href="https://github.com/0xshobha/raisha/pull/3">PR #3</a> added the gate comparison
+          and restart drill separately.
+          <a class="link" href="https://github.com/0xshobha/raisha/rules?ref=refs%2Fheads%2Fmain"
+            >Main branch rules ↗</a
+          >
+        </p>
+      </section>
       <section id="workflows"></section>
       <section id="review">
         <small>Sample checks · no AI</small>
@@ -75,13 +119,13 @@
           </p>
         </details>
       </section>
-      <section id="recovery">
-        <small>Recorded restart</small>
-        <h2>One crash. One patch.</h2>
-        <p>Omega resumed at review. The patch stayed on hold for its cloud check.</p>
-        <a class="link" href="https://github.com/0xshobha/raisha/blob/main/runs/restart.md"
-          >Inspect the short restart logs ↗</a
-        >
+      <section id="issue">
+        <small>Public issue intake</small>
+        <h2>Is the report reproducible?</h2>
+        <p>
+          Automatic repair covers one trusted numerical JavaScript module. This form only reads the report.
+        </p>
+        <div id="intake"></div>
       </section>
       <div id="lab"></div>
     </main>

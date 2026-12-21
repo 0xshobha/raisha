@@ -37,6 +37,7 @@ async function review(req: IncomingMessage, res: ServerResponse) {
   }
 }
 const publicFiles = new Set([
+  '/8b5fb3686288f6ed.jsonl',
   '/8ac33d6dbd9cfda0.jsonl',
   '/index.html',
   '/review.html',

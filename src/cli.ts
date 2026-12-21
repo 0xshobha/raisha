@@ -142,7 +142,7 @@ async function main() {
 main().catch((error) => {
   if (command === 'verify-audit')
     console.error(
-      'Could not reproduce audit evidence. Check the complete lines, original Git revision, trusted sample proposal and sandbox.',
+      'Could not reproduce audit evidence. For the December 20 sample, run pnpm judge to fetch the pinned proposal. Otherwise check the log, Git revision, proposal and sandbox.',
     );
   else if (command === 'backup' || command === 'restore' || command === 'verify-backup')
     console.error(
