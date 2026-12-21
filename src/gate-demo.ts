@@ -8,7 +8,8 @@ import { reproduce } from './integrity.ts';
 import { candidateStatus, gateTarget } from './review-gate.ts';
 import sample from './sample-review.json' with { type: 'json' };
 
-const sha = '1c40191fb9104808e12ff47b1235a6e89405e882';
+import { ensureSample, sampleSha as sha } from './sample-candidate.ts';
+console.log(ensureSample());
 const home = mkdtempSync(join(tmpdir(), 'raisha-check-'));
 try {
   process.env.RAISHA_HOME = home;

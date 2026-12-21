@@ -4,7 +4,22 @@
 
 [Read the morning report](runs/morning-report.md) · [Compare the two checks](runs/morning-report.md#which-green-check-can-we-use) · [Run the restart drill](#interrupt-and-recover)
 
-**December 20 follow-up** · [Trace the candidate through 29 reviews](runs/morning-report.md#the-same-patch-seven-hours-later) · [Inspect the separate seven-hour log](runs/verified/8b5fb3686288f6ed.jsonl)
+**December 20 audit** · [Trace the candidate through 29 reviews](runs/morning-report.md#the-same-patch-seven-hours-later) · [Inspect the separate seven-hour log](runs/verified/8b5fb3686288f6ed.jsonl)
+
+### Reproduce the decision
+
+On Linux with Node 24, pnpm 10, Git, FFmpeg and working unprivileged Bubblewrap, run these commands from a full clone.
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm judge
+```
+
+No model key or private worker is needed. If the proposal is missing from the clone, Raisha fetches the pinned public commit from GitHub without switching branches. The command verifies its parent, reproduces the regression, kills and resumes a disposable Omega worker with a fixture model and saved patch, then replays the [December 20 log](runs/verified/8b5fb3686288f6ed.jsonl). All 29 batches checked one saved proposal against one analysis. The log cannot establish who was present.
+
+Finally, Raisha reads two public SonarQube check runs from GitHub. Expect **HOLD** on [main adf15dd](https://github.com/0xshobha/raisha/runs/156155682141) and **HUMAN REVIEW** on [candidate 1c40191](https://github.com/0xshobha/raisha/runs/155236232531). An unavailable check leaves verification incomplete and exits nonzero. No code is merged.
+
+[Live restart record](runs/receipts/restart-dec20.jsonl) · [Supervised React repair in PR #2](runs/review-links.md) · [Sonar issue remediation](runs/issue-form.md) · [Verification tooling in PR #3](https://github.com/0xshobha/raisha/pull/3)
 
 ![Raisha delivery sample with the 1,800-minute estimate corrected to 30 minutes](docs/raisha.jpg)
 
@@ -12,7 +27,7 @@ Wake up to a tested patch you can review. Raisha checks one trusted numerical mo
 
 **1,800 minutes observed → 30 minutes expected.** The sample delivery app displayed seconds as minutes. Its only test checked zero. The new regression failed on the original and passed on the proposal. All seven sample cases passed after the change. The legacy client stayed untouched because its unit was undocumented.
 
-[Check your own issue](https://raisha.onrender.com/) · [Replay the night](https://raisha.onrender.com/#night) · [Read the timestamped log](runs/verified/8ac33d6dbd9cfda0.jsonl) · [Inspect the original decision](runs/review.md)
+[Check your own issue](https://raisha.onrender.com/) · [Replay the night](https://raisha.onrender.com/#night) · [Read the December 20 log](runs/verified/8b5fb3686288f6ed.jsonl) · [Earlier run](runs/verified/8ac33d6dbd9cfda0.jsonl) · [Inspect the original decision](runs/review.md)
 
 | Stage | What happened | Evidence |
 |---|---|---|
@@ -20,7 +35,7 @@ Wake up to a tested patch you can review. Raisha checks one trusted numerical mo
 | Repair | Tirion edited an isolated copy. The regression failed before and passed after. | [Proposed diff](https://github.com/0xshobha/raisha/commit/1c40191fb9104808e12ff47b1235a6e89405e882) |
 | Recover | A new process resumed at review. One patch survived. The reviewer held it for analysis. | [Short restart](src/sample-restart.json#L64-L92) |
 | Check | SonarQube passed the proposal separately on December 18. The owner decides whether to merge. | [Candidate 1c40191](https://github.com/0xshobha/raisha/runs/155236232531) · [Current main](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) |
-| Audit | Omega reviewed 29 batches over seven hours. The original missed 8,698 of 8,700 inputs. The proposal missed zero. | [Full log](runs/verified/8ac33d6dbd9cfda0.jsonl) |
+| Audit | Omega reviewed 29 batches over seven hours. The original missed 8,698 of 8,700 inputs. The proposal missed zero. | [Full log](runs/verified/8b5fb3686288f6ed.jsonl) |
 
 **Replay offline with Node 24** from the repository root, without credentials or an install.
 
@@ -29,7 +44,7 @@ node runs/verify.mjs
 node runs/verify-night.mjs
 ```
 
-The separate audit ran from December 18 at 19:24:33 to December 19 at 02:24:36 UTC, 2026. The investigator retried once in batch 24. The audit tested the saved patch. It granted no cloud approval. The replay checks the log fingerprint, sequence and measurements. It cannot independently authenticate model calls or human absence.
+The default replay covers December 20 from 12:11:10 to 19:11:15 UTC. Each of its 29 batches checked the same candidate analysis. The earlier audit ran from December 18 at 19:24:33 to December 19 at 02:24:36 UTC, 2026. The investigator retried once in batch 24. The audit tested the saved patch. It granted no cloud approval. The replay checks the log fingerprint, sequence and measurements. It cannot independently authenticate model calls or human absence.
 
 With a copy of `review.html`, open it directly in a browser. The saved sample includes the diff, measurements, audio and transcript. No login or worker is needed. To create the file from the included record, run `pnpm build:site` after installing dependencies and open `showcase/dist/review.html`.
 
@@ -99,7 +114,7 @@ flowchart TD
   class H hold
 ```
 
-Omega checkpoints the workflow. In the [short restart test](runs/restart.md), the worker resumed at review with the same patch. The [overnight audit](runs/verified/8ac33d6dbd9cfda0.jsonl) ran separately. The [historical main check](https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c) covers only that revision. Check [SonarQube](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) against the exact main SHA you are reviewing.
+Omega checkpoints the workflow. In the [short restart test](runs/restart.md), the worker resumed at review with the same patch. The [earlier overnight audit](runs/verified/8ac33d6dbd9cfda0.jsonl) ran separately. The [historical main check](https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c) covers only that revision. Check [SonarQube](https://sonarcloud.io/summary/overall?id=0xshobha_raisha&branch=main) against the exact main SHA you are reviewing.
 
 ## Run locally
 
@@ -341,7 +356,7 @@ The tests use controlled provider responses. Only the public SonarQube lookup an
 
 ## Compare a candidate with SonarQube
 
-Run `pnpm demo:gate` to reproduce the [two checks](runs/morning-report.md) without a model. It needs network access to public GitHub checks and the same Linux setup as the restart drill. A shallow clone or a clone without the candidate object may need `git fetch --no-tags https://github.com/0xshobha/raisha.git 1c40191fb9104808e12ff47b1235a6e89405e882`. The command never checks out a branch. An unavailable check leaves the result on hold and exits with an error.
+Run `pnpm demo:gate` to reproduce the [two checks](runs/morning-report.md) without a model. It needs network access to public GitHub checks and the same Linux setup as the restart drill. The command fetches the exact candidate if missing. If that fails, use a full clone and run `git fetch --no-tags https://github.com/0xshobha/raisha.git 1c40191fb9104808e12ff47b1235a6e89405e882`. The command never checks out a branch. An unavailable check leaves the result on hold and exits with an error.
 
 For your own completed repair, set `SONAR_PROJECT_KEY` and provide the exact candidate commit plus either an analyzed branch name or a public GitHub SonarCloud check URL. With Omega and model access configured, run
 

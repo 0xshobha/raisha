@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { Decision, Restart } from './Decision';
 import { Night } from './Night';
 import { Issue } from './IssueForm';
 import { estimateMinutes as proposedMinutes } from '../runs/proposal/estimate.mjs';
@@ -100,3 +101,5 @@ document.addEventListener(
 createRoot(document.getElementById('workflows')!).render(<Workflows />);
 createRoot(document.getElementById('intake')!).render(<Issue />);
 createRoot(document.getElementById('night')!).render(<Night />);
+createRoot(document.getElementById('decision')!).render(<Decision />);
+createRoot(document.getElementById('recovery')!).render(<Restart />);
