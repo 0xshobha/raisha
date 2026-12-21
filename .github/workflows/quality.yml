@@ -13,7 +13,8 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-24.04
+    # The 24.04 runner denied Bubblewrap its unprivileged UID mapping.
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,6 +30,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap ffmpeg
+      - name: Verify unprivileged sandbox isolation
+        run: |
+          bwrap --die-with-parent --unshare-all --new-session \
+            --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+            --proc /proc --dev /dev --tmpfs /tmp --clearenv /usr/bin/true
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm check
       - run: pnpm test:coverage
