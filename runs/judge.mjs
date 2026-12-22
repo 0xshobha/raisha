@@ -1,18 +1,18 @@
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, readFileSync } from 'node:fs';
-import assert from 'node:assert/strict';
+import { handover, checkPublished } from './handover.mjs';
+import { ensureSample } from '../src/sample-candidate.ts';
 
-function step(title, args, capture = false) {
+function step(title, args) {
   console.log('\n' + title);
   const r = spawnSync(process.execPath, args, {
-    stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+    stdio: 'inherit',
     timeout: 120000,
     env: { PATH: process.env.PATH, LANG: 'C.UTF-8' },
   });
   if (r.status !== 0) throw Error(title + ' did not complete. Check the output above.');
-  return r.stdout?.toString().trimEnd();
 }
-function preflight() {
+export function preflight() {
   if (process.platform !== 'linux' || Number(process.versions.node.split('.')[0]) < 24)
     throw Error('Use Linux with Node 24 and pnpm install --frozen-lockfile.');
   for (const tool of ['git', 'diff', 'bwrap', 'ffmpeg', 'base64']) {
@@ -46,31 +46,33 @@ function preflight() {
       'Bubblewrap cannot start. Use a Linux host with unprivileged user namespaces. See docs/review.md.',
     );
 }
-try {
-  preflight();
-  const { ensureSample } = await import('../src/sample-candidate.ts');
-  console.log(ensureSample());
+export function replayLocal(makeReport = handover) {
   step('1 · Saved regression and patch', ['runs/verify.mjs']);
   step('2 · Offline Omega restart · fixture model and saved patch', [
     '--import',
     'tsx',
     'src/restart-demo.ts',
   ]);
-  const report = step(
-    '3 · December 20 · offline audit replay',
-    ['--import', 'tsx', 'runs/handover.mjs'],
-    true,
-  );
-  console.log(report);
-  assert.equal(
-    readFileSync('runs/morning-report.md', 'utf8').split('```text\n')[1]?.split('\n```')[0],
-    report,
-    'Published morning report differs from verified replay',
-  );
-  console.log('Replay cannot establish human absence.');
-  step('4 · Live GitHub lookup · two historical SonarQube results', ['--import', 'tsx', 'src/gate-demo.ts']);
-  console.log('\nVerified. Only 1c40191 qualifies for human review. Nothing merged.');
-} catch (error) {
-  console.error('HOLD ·', error.message);
-  process.exitCode = 1;
+  console.log('\n3 · December 20 · offline audit replay');
+  const report = makeReport();
+  checkPublished(report, readFileSync('runs/morning-report.md', 'utf8'));
+  return report;
+}
+
+if (import.meta.main) {
+  try {
+    preflight();
+    console.log(ensureSample());
+    console.log(replayLocal());
+    console.log('Replay cannot establish human absence.');
+    step('4 · Live GitHub lookup · two historical SonarQube results', [
+      '--import',
+      'tsx',
+      'src/gate-demo.ts',
+    ]);
+    console.log('\nVerified. Only 1c40191 qualifies for human review. Nothing merged.');
+  } catch (error) {
+    console.error('HOLD ·', error.message);
+    process.exitCode = 1;
+  }
 }
