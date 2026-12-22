@@ -330,7 +330,7 @@ Raisha replays the local checks and builds a repository-root patch in a temporar
 
 In a separate clean checkout at the reported base, run `git apply --check /path/to/proposal.patch` from the repository root. Review the changes before applying or committing them. This export does not check SonarQube or change a held decision.
 
-Run `pnpm test:coverage` on Linux after installing dependencies. The command runs the Node tests with two workers and writes `coverage/lcov.info` and an HTML report. Browser checks are separate.
+Run `pnpm test:coverage` on Linux after installing dependencies. The command runs the Node tests with two workers, measures the release scripts as well as the application and writes `coverage/lcov.info` and an HTML report. Browser checks are separate.
 
 [Raisha quality](.github/workflows/quality.yml) tests the pull request head or main commit and saves the LCOV file under that SHA. On this repository, a separate job can send that report to SonarQube Cloud. It uses a short-lived GitHub OIDC token and skips fork pull requests.
 
