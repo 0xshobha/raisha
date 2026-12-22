@@ -1,18 +1,28 @@
 # Morning report · 20 December 2026
 
-**One patch needs your review. Nothing was merged.**
+**[Review the change at `1c40191`](https://github.com/0xshobha/raisha/commit/1c40191fb9104808e12ff47b1235a6e89405e882). Leave the legacy client alone.**
 
-A customer would have seen **1,800 minutes for a 30-minute trip**. The delivery app displayed seconds as minutes. Tirion’s [proposal](proposal/estimate.mjs) converts seconds to minutes and rounds up. We left the legacy client alone because nobody had documented its unit.
+In the delivery sample, the screen showed **300 minutes for a five-minute trip**. Tirion’s [change](proposal/estimate.mjs) converts seconds to minutes and rounds up, as the [contract](../sample/contract.md) requires. The [regression](proposal/regression.test.mjs) checks that 90 seconds displays as two minutes. The original passed two of seven checks. The proposal passed all seven.
 
-| What changed | Original | Proposal |
-| --- | ---: | ---: |
-| 300 seconds on the clock | 300 min | 5 min |
-| Contract checks passed | 2 of 7 | 7 of 7 |
-| Wrong answers across 8,700 synthetic inputs | 8,698 | 0 |
+**Send this question to the legacy owner** · “When your client sends 300, does it mean seconds or minutes? Could you share one example and the display you expect?” Wait for that answer before adapting the conversion.
 
-**Your next step** · [Inspect the exact change at `1c40191`](https://github.com/0xshobha/raisha/commit/1c40191fb9104808e12ff47b1235a6e89405e882). Confirm that even a fraction of a minute should round up. The [regression](proposal/regression.test.mjs) checks that 90 seconds becomes two minutes. If the commit changes, request a fresh analysis.
+### From the saved run
 
-[Seven-hour run](#the-same-patch-seven-hours-later) · [Why the first decision was HOLD](#which-green-check-can-we-use) · [Recovery record](receipts/restart-dec20.jsonl) · [Reproduce locally](#check-the-record-locally)
+`pnpm handover` generates the following summary locally from the [December 20 record](verified/8b5fb3686288f6ed.jsonl) and saved patch. The last line comes from the sample contract. The replay uses the recorded checks and makes no cloud requests.
+
+```text
+Delivery review    2026-12-20 UTC    Run 8b5fb3686288f6ed
+Review 1c40191 by hand. Nothing merged.
+
+Wrong answers     8,698 before     0 after
+8,700 synthetic inputs in 29 batches over 07:00:05
+29 reads of one recorded SonarQube pass.
+If the commit changes, request a new check.
+
+Legacy client unchanged. Ask its owner which unit it sends.
+```
+
+[Seven-hour run](#the-same-patch-seven-hours-later) · [Compare decisions](#which-green-check-can-we-use) · [Filmed restart](receipts/restart-filmed.jsonl) · [Reproduce locally](#check-the-record-locally)
 
 ## The same patch, seven hours later
 
@@ -22,7 +32,7 @@ The [first batch](verified/8b5fb3686288f6ed.jsonl#L1-L15) and [last batch](verif
 
 The original returned the wrong duration for 8,698 of 8,700 synthetic inputs. It got zero and one right. The proposal missed none. Those are repeated measurements of a single bug. The [second investigation](verified/8b5fb3686288f6ed.jsonl#L22-L23) guessed at rounding. The measurement showed that 300 seconds came back as 300 minutes.
 
-Each group of 300 inputs exercised the same saved change. The timestamps show a continuous record, but cannot establish who was present.
+The scheduler woke roughly every 15 minutes to test the next 300 inputs, read the gate and ask Omega for a decision. Most of the seven hours was waiting between batches. The 29 intervals from Omega’s input start to the recorded review sum to about 173 seconds by the log’s elapsed clock. That excludes the baseline and scheduled waits. The record cannot establish who was present.
 
 ## Which green check can we use?
 
@@ -35,7 +45,13 @@ On December 20 we gave Omega two SonarQube results in separate reviews of this s
 
 The two rows are a comparison. They did not happen in the original run. The Dec 17 [restart](../src/sample-restart.json#L64-L92) ended on hold. The candidate check finished Dec 18 at 15:17:01, before the separate overnight run began.
 
-## A second live restart on December 20
+## Which restart is in the video?
+
+At **1:54**, the [filmed run](receipts/restart-filmed.jsonl) shows worker `408670` killed at the review checkpoint at 11:34:13 UTC on December 20. Worker `409104` resumed the same workflow, `3c36d9c05d93087b`. Compare the two hash fields starting with `038ee634`. One patch, seven passing checks and one completed review. **HOLD** remained in effect. This patch has no matching cloud check.
+
+The first checkpoint sequence and original voice brief are from the [December 17 example](../src/sample-restart.json). The seven-hour log covers a separate saved proposal.
+
+### Earlier drill on December 20
 
 We interrupted the worker just before the reviewer request. Process 317413 resumed the same Omega workflow as process 313379. One Tirion patch survived with the same fingerprint and seven passing local checks. [Compare the three records](receipts/restart-dec20.jsonl). This new patch stayed on hold. Neither result in the table covers it. A separate earlier attempt failed during review and is excluded.
 

@@ -106,3 +106,27 @@ console.table(
 console.log('Regression failed on the original and passed on the proposal.');
 console.log(s.id, 'review checkpoint', start.pid, '→', restart.pid, 'one patch', hash);
 console.log('Held. No candidate analysis. Offline replay only.');
+
+const filmed = readFileSync(file('receipts/restart-filmed.jsonl'));
+assert.equal(
+  createHash('sha256').update(filmed).digest('hex'),
+  'b663e0ccd28ca4163a0aca4feec2899160150ca65285003ca34e2d8d8c2d2447',
+);
+const [session, stopped, resumed] = filmed
+  .toString()
+  .trim()
+  .split('\n')
+  .map((line) => JSON.parse(line));
+assert.equal(stopped.signal, 'SIGKILL');
+assert.equal(stopped.checkpoint, 'review');
+assert.equal(resumed.resumedAt, stopped.checkpoint);
+assert.equal(resumed.lineage, stopped.lineage);
+assert.equal(resumed.hash, stopped.hash);
+assert.deepEqual([stopped.pid, resumed.pid], [408670, 409104]);
+for (const row of [stopped, resumed]) {
+  assert.equal(row.shift, session.shift);
+  assert.equal(row.patches, 1);
+  assert.equal(row.passed, 7);
+}
+assert.deepEqual([resumed.resumes, resumed.reviews, resumed.state], [1, 1, 'held']);
+console.log('Filmed restart', session.shift, stopped.pid, '→', resumed.pid, '· one patch · HOLD');

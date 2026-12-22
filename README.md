@@ -21,13 +21,13 @@ We found the same problem in Raisha's own interface. Two screens linked a passin
 
 In the delivery sample, a 30-minute trip showed up as **1,800 minutes**. The only existing test checked zero. Tirion changed the calculation to convert seconds to minutes and round up. The [new regression](runs/proposal/regression.test.mjs) caught the bug. The legacy client stayed untouched because its unit was undocumented.
 
-> **One decision remains.** Should a 90-second trip display as two minutes? [Read the report and inspect the change.](runs/morning-report.md)
+> **Review `1c40191` by hand.** Ask the legacy owner which unit their client sends. [Read the report and inspect the change.](runs/morning-report.md)
 
 ![Recorded delivery review showing the original 1,800 minutes and the proposed 30 minutes](docs/raisha.jpg)
 
 ### What survived a restart?
 
-In a [live restart drill](runs/receipts/restart-dec20.jsonl), we stopped the worker at the review checkpoint. Process `317413` picked up where `313379` left off. The Omega workflow and patch hash stayed the same. The patch count stayed at one. This separate patch stayed on hold.
+In the [filmed restart at 1:54](runs/receipts/restart-filmed.jsonl), we stopped the worker at the review checkpoint. Process `409104` picked up where `408670` left off. The Omega workflow and patch hash stayed the same. The patch count stayed at one. This separate patch stayed on hold. The [earlier drill](runs/receipts/restart-dec20.jsonl) has different process IDs.
 
 ### What ran for seven hours?
 
@@ -55,7 +55,9 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm judge
 ```
 
-This command interrupts a disposable Omega worker using a fixture model and saved patch. Expect a new process ID, one patch and 29 replayed reviews. It reads the two historical checks from GitHub and prints **HOLD** for `adf15dd` and **HUMAN REVIEW** for `1c40191`. It fetches the proposal if missing. An unavailable check stops verification. No model key is required.
+After the first run, `pnpm handover` regenerates the December 20 summary offline. It verifies the saved proposal and checks all 8,700 synthetic inputs. `pnpm judge` also compares that output with the published report.
+
+`pnpm judge` interrupts a disposable Omega worker using a fixture model and saved patch. Expect a new process ID, one patch and 29 replayed reviews. It reads the two historical checks from GitHub and prints **HOLD** for `adf15dd` and **HUMAN REVIEW** for `1c40191`. It fetches the proposal if missing. An unavailable check stops verification. No model key is required.
 
 [Run a live restart with your own provider](#interrupt-and-recover) · [Read the verification changes in PR #3](https://github.com/0xshobha/raisha/pull/3)
 

@@ -1,0 +1,3 @@
+{"mode":"Live Omega and Tirion","base":"dd29c26f17571423ba86652ea5c048d54d705f91","shift":"3c36d9c05d93087b"}
+{"at":"2026-12-20T11:34:13.491Z","shift":"3c36d9c05d93087b","pid":408670,"hash":"038ee634036b4114d7ca5fda497020c8a07e552836457767919868698e204913","patches":1,"passed":7,"resumes":0,"reviews":0,"signal":"SIGKILL","checkpoint":"review","lineage":"workflow_lineage_0ad0d013-14f7-4136-aa48-09ef93c17279"}
+{"at":"2026-12-20T11:34:19.605Z","shift":"3c36d9c05d93087b","pid":409104,"hash":"038ee634036b4114d7ca5fda497020c8a07e552836457767919868698e204913","patches":1,"passed":7,"resumes":1,"reviews":1,"resumedAt":"review","lineage":"workflow_lineage_0ad0d013-14f7-4136-aa48-09ef93c17279","decision":"Local checks passed. The patch needs a cloud review.","state":"held"}
