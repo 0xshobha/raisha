@@ -3,12 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { restrict, applyRestriction } from '../src/permission.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { create } from '../src/assignment.ts';
 import { work } from '../src/engine.ts';
-import { lock, load, save, folder } from '../src/store.ts';
+import { lock, load, save, folder, record } from '../src/store.ts';
 import { range } from '../src/watch.ts';
 
 process.env.RAISHA_HOME = mkdtempSync(join(tmpdir(), 'raisha-tests-'));
@@ -52,6 +52,29 @@ test('crash after intent does not repeat an ambiguous external action', async ()
   assert.ok(!result.events.some((e) => e.step === 'resume'));
   assert.equal(result.events.filter((e) => e.step === 'intent').length, 0);
 });
+test('recovery preserves an unacknowledged write without promoting or repeating it', async () => {
+  const s = create({ question, mode: 'repair' });
+  const root = folder(s.id);
+  const dir = join(root, 'candidate');
+  cpSync(join(root, 'original'), dir, { recursive: true });
+  s.intent = true;
+  s.state = 'running';
+  record(s, 'intent', 'Requested one isolated Tirion proposal');
+  const written = 'export const estimateMinutes = x => Math.ceil(x / 60);';
+  writeFileSync(join(dir, s.source), written);
+  writeFileSync(join(dir, 'regression.test.mjs'), "import './estimate.mjs';");
+  // Simulate a worker loss before the provider acknowledgement and patch record.
+  for (let restart = 0; restart < 2; restart++) {
+    const result = await work(s.id);
+    assert.equal(result.state, 'held');
+    assert.equal(result.patch, undefined);
+    assert.equal(result.events.filter((e) => e.step === 'intent').length, 1);
+    assert.ok(!result.events.some((e) => e.step === 'patch' || e.step === 'resume'));
+    assert.equal(readFileSync(join(dir, s.source), 'utf8'), written);
+    assert.notEqual(readFileSync(join(root, 'original', s.source), 'utf8'), written);
+  }
+});
+
 test('audit explores distinct inputs on each pass', () => {
   const inputs = Array.from({ length: 29 }, (_, i) => range(i))
     .flat()

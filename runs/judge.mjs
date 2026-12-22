@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { accessSync, constants, cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
@@ -16,6 +16,13 @@ function step(title, args) {
 function preflight() {
   if (process.platform !== 'linux' || Number(process.versions.node.split('.')[0]) < 24)
     throw Error('Use Linux with Node 24 and pnpm install --frozen-lockfile.');
+  for (const tool of ['git', 'diff', 'bwrap', 'ffmpeg', 'base64']) {
+    try {
+      accessSync('/usr/bin/' + tool, constants.X_OK);
+    } catch {
+      throw Error('Missing executable /usr/bin/' + tool + '. See docs/review.md for Linux prerequisites.');
+    }
+  }
   const probe = spawnSync(
     '/usr/bin/bwrap',
     [
@@ -36,7 +43,9 @@ function preflight() {
     { timeout: 5000 },
   );
   if (probe.status !== 0)
-    throw Error('Bubblewrap cannot start. Check the Linux sandbox prerequisites in README.');
+    throw Error(
+      'Bubblewrap cannot start. Use a Linux host with unprivileged user namespaces. See docs/review.md.',
+    );
 }
 async function replay() {
   const { replayEvidence } = await import('../src/verify-audit.ts');

@@ -226,8 +226,15 @@ test('the saved sample identifies the measured hold and only its matched restart
   assert.match(screen(), /18 Dec · Candidate passed SonarQube/);
   assert.match(screen(), /Check 1c40191/);
   assert.match(screen(), /Restart evidence/);
+  assert.match(screen(), /Original decision · 17 Dec/);
+  assert.match(screen(), /Original briefing · 17 Dec 2026/);
+  assert.doesNotMatch(screen(), /Cloud review pending/);
+  assert.match(screen(), /aeeb36dd9b1b1c13d5a596016846bbe480eb22ef/);
+  assert.match(screen(), /analysisId=7941174d-30fa-44ae-8450-3efcff09612c/);
+  assert.match(screen(), /85.08% of lines.*84.2% overall.*86.1% on new code/);
+  assert.doesNotMatch(screen(), /Submission main unverified|Awaiting SonarQube|No analysis linked/);
   s.revision = 'a'.repeat(40);
-  assert.doesNotMatch(screen(), /Restart evidence/);
+  assert.doesNotMatch(screen(), /Restart evidence|aeeb36d|86.1% on new code/);
   assert.doesNotMatch(screen(), /Candidate passed SonarQube|Check 1c40191/);
   assert.match(screen(), /patch quality check unverified/);
   s.invalid = true;

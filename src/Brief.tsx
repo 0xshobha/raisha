@@ -151,6 +151,10 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
     restart?.hash === s.hash &&
     patchCount === 1 &&
     resumes === 1;
+  const archived = matched && !gate;
+  const pending = archived
+    ? '17 Dec · No candidate analysis at review time. Passed on 18 Dec.'
+    : 'Awaiting SonarQube analysis';
   const badge = running
     ? active
       ? 'In progress'
@@ -195,7 +199,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
     },
     {
       title: s.patch ? 'Candidate gate' : 'Base gate',
-      detail: gate?.reason ?? (s.patch ? 'Awaiting SonarQube analysis' : 'Waiting for analysis'),
+      detail: gate?.reason ?? (s.patch ? pending : 'Waiting for analysis'),
       ok: gateOK,
     },
   ];
@@ -210,7 +214,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
           <strong>
             {!gate && s.state === 'held'
               ? matched
-                ? '17 Dec · On hold · local checks passed · patch quality check unverified'
+                ? '17 Dec · On hold · local checks passed · patch quality check unverified at the time'
                 : 'On hold · local checks passed · patch quality check unverified'
               : readout}
           </strong>
@@ -218,7 +222,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
             Regression failed on the original and passed on the proposal. {passed}/{after.length} checks
             passed.
           </p>
-          {matched && !gate && <SampleGate />}
+          {archived && <SampleGate />}
           <p>Legacy client unchanged · unit undocumented</p>
           {matched && (
             <details>
@@ -239,7 +243,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                 <a href="https://github.com/0xshobha/raisha/commit/03ad8998e44d9489efa24bd7fdb1f48e0702ca5c">
                   Historical main 03ad899
                 </a>{' '}
-                passed Sonar way on December 17. Submission main unverified. Check the{' '}
+                passed Sonar way on December 17. That result covered only 03ad899. Check the{' '}
                 <a href="https://sonarcloud.io/summary/overall?id=0xshobha_raisha&amp;branch=main">
                   exact revision
                 </a>{' '}
@@ -326,7 +330,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                 {hasReview ? (
                   <>
                     <Headphones />
-                    Morning briefing
+                    {archived ? 'Original briefing · 17 Dec 2026' : 'Morning briefing'}
                   </>
                 ) : (
                   <>
@@ -342,7 +346,9 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
                     : uncertain
                       ? 'Repair outcome unknown'
                       : 'Resume this shift from its checkpoint'
-                  : readout}
+                  : archived
+                    ? '30 minutes instead of 1,800. Held at review time.'
+                    : readout}
               </h2>
               {hasReview ? (
                 <Player key={briefing(s)} id={s.id} audio={audio} />
@@ -562,7 +568,7 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
         <div className="rail">
           <section className="panel decision">
             <div className="split">
-              <h2>Release decision</h2>
+              <h2>{archived ? 'Original decision · 17 Dec' : 'Release decision'}</h2>
               {gateOK ? <ShieldCheck className="good" /> : <ShieldAlert className="warn" />}
             </div>
             {facts.map((f) => (
@@ -583,7 +589,10 @@ export default function Brief({ s, m, d, name, busy, update, go, audio }: Props)
               <details>
                 <summary>Gate details</summary>
                 <p>Base · {s.gate?.reason}</p>
-                <p>Proposal · {s.candidateGate?.reason ?? 'No analysis linked to this patch.'}</p>
+                <p>
+                  Proposal ·{' '}
+                  {s.candidateGate?.reason ?? (archived ? pending : 'No analysis linked to this patch.')}
+                </p>
                 {gate?.analysisId && (
                   <p>
                     Analysis <code>{gate.analysisId}</code>

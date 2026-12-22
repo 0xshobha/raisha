@@ -1796,3 +1796,21 @@ aside .history {
   text-underline-offset: 3px;
   padding: 0;
 }
+
+.releaseReceipt {
+  margin: 16px 0;
+  padding: 14px 18px;
+  border: 1px solid #9ecbc1;
+  border-radius: 14px;
+  background: #effaf6;
+  color: #143f36;
+}
+.releaseReceipt a {
+  color: #085b4a;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.releaseReceipt code {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
