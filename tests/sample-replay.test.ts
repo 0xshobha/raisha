@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import sample from '../src/sample-review.json' with { type: 'json' };
@@ -14,6 +14,7 @@ test('offline replay rejects changed measurements, repeated writes and mismatche
     'sample',
     'runs/verify.mjs',
     'runs/proposal',
+    'runs/receipts/restart-filmed.jsonl',
     'src/sample-review.json',
     'src/sample-restart.json',
   ]) {
@@ -26,6 +27,12 @@ test('offline replay rejects changed measurements, repeated writes and mismatche
       timeout: 15000,
       env: {},
     });
+  assert.equal(run().status, 0);
+  const receipt = join(root, 'runs/receipts/restart-filmed.jsonl');
+  const recorded = readFileSync(receipt, 'utf8');
+  writeFileSync(receipt, recorded.replace('409104', '408670'));
+  assert.equal(run().status, 1);
+  writeFileSync(receipt, recorded);
   assert.equal(run().status, 0);
   const change = structuredClone(sample);
   change.shift.after[0].actual = 42;
