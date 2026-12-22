@@ -8,9 +8,15 @@
 
 **Fourth minute.** Open [the overnight replay](https://raisha.onrender.com/#night). The December 20 run checked one saved patch against 8,700 synthetic inputs. The original missed 8,698. The proposal missed zero. Each of 29 reviews read the same candidate analysis. The retry in batch 24 belongs to the earlier December 18–19 experiment. These logs cannot prove human absence.
 
-**Fifth minute.** Compare the [main revision](https://github.com/0xshobha/raisha/commit/aeeb36dd9b1b1c13d5a596016846bbe480eb22ef) with the [live quality API](https://raisha.onrender.com/api/quality). The API follows the latest analysis. Check both the revision and analysis ID before quoting a result.
+**Fifth minute.** Compare `sha` in [GitHub’s latest main commit](https://api.github.com/repos/0xshobha/raisha/commits/main) with `revision` in the [live quality API](https://raisha.onrender.com/api/quality). If they differ, the latest analysis cannot clear main. The snapshots below describe only the commits named in each section.
+
+## Release on December 22, 2026
+
+At [`58a3629`](https://github.com/0xshobha/raisha/commit/58a362960f585fb937c76dfc0f2d5a9b11ca9be9), [GitHub Actions](https://github.com/0xshobha/raisha/actions/runs/51094413854) passed 273 tests. The [SonarQube analysis for this commit](https://sonarcloud.io/api/qualitygates/project_status?analysisId=634241dd-d94e-4277-b903-a799c354ea6c) passed with 86.1% coverage on new code. The project measured 84.2% overall. The [delivery proposal](../runs/morning-report.md#which-green-check-can-we-use) has its own independent check.
 
 ## Coverage on December 21, 2026
+
+This earlier snapshot covers [`aeeb36d`](https://github.com/0xshobha/raisha/commit/aeeb36dd9b1b1c13d5a596016846bbe480eb22ef).
 
 | Source | Measure | Scope |
 | --- | --- | --- |
