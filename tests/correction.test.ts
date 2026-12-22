@@ -102,10 +102,11 @@ test('a second failing repair never triggers a third proposal', async () => {
   assert.doesNotMatch(briefing(s), /until its SonarQube/);
   await checkProposal(load(s.id), undefined, async () => assert.fail('Third call'));
 });
-test('a lost response stays on hold after restart and never starts a new crew', async () => {
+test('a written correction survives a lost response without another write or approval', async () => {
   const s = attempt();
   await assert.rejects(
-    checkProposal(s, undefined, async () => {
+    checkProposal(s, undefined, async (dir, _facts, source) => {
+      writeFileSync(join(dir, source), implementation('ceil'));
       throw Error('Lost response');
     }),
     /Lost response/,
@@ -113,6 +114,10 @@ test('a lost response stays on hold after restart and never starts a new crew', 
   const resumed = await work(s.id);
   assert.equal(resumed.state, 'held');
   assert.match(resumed.decision!, /Correction unconfirmed/);
+  assert.equal(readFileSync(join(folder(s.id), 'correction', s.source), 'utf8'), implementation('ceil'));
+  assert.equal(readFileSync(join(folder(s.id), 'candidate', s.source), 'utf8'), implementation('floor'));
+  assert.equal(resumed.events.filter((e) => e.step === 'patch').length, 1);
+  assert.equal(resumed.hash, s.hash);
   assert.equal(resumed.events.filter((e) => e.step === 'correction-intent').length, 1);
   assert.deepEqual(await work(s.id), resumed);
 });
