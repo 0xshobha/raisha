@@ -2,7 +2,7 @@
 
 Raisha tests a proposed fix overnight. In the morning, you get a [short report](runs/morning-report.md) showing what changed, which checks passed and what you still need to decide.
 
-[Open the recorded review](https://raisha.onrender.com/review.html) · [Compare two checks](https://raisha.onrender.com/#decision) · [See how it works](#how-a-repair-works) · [Run locally](#run-locally)
+[Open the recorded review](https://raisha.onrender.com/review.html) · [Compare two checks](https://raisha.onrender.com/#decision) · [Bot screenshots](#private-bot-replies) · [How it works](#how-a-repair-works) · [Run locally](#run-locally)
 
 You can [try your own examples](https://raisha.onrender.com/#workflows) without an account. Repair runs locally on [one trusted JavaScript module with a numerical contract](docs/trust.md). Raisha never merges a patch.
 
@@ -14,6 +14,8 @@ A pull request can change while you're reading it. Raisha checks whether SonarQu
 |---|---|---|
 | [Main at `adf15dd`](https://github.com/0xshobha/raisha/runs/156155682141) | [Hold](runs/receipts/different-commit.json) | The check passed on a different commit. |
 | [Proposal `1c40191`](https://github.com/0xshobha/raisha/runs/155236232531) | [Human review](runs/receipts/same-commit.json) | The check covered the proposed change. |
+
+![The same seven passing tests yield HOLD for adf15dd and HUMAN REVIEW for the matching commit 1c40191](docs/screenshots/commit-checks.png)
 
 We found the same problem in Raisha's own interface. Two screens linked a passing check to a moving draft. A maintainer supplied the regression tests and scoped the repair. Omega called Tirion to pin both links to the analyzed commit. [Both tests failed before the edit and passed afterward.](runs/review-links.md)
 
@@ -29,9 +31,13 @@ In the delivery sample, a 30-minute trip showed up as **1,800 minutes**. The onl
 
 In the [filmed restart at 1:54](runs/receipts/restart-filmed.jsonl), we stopped the worker at the review checkpoint. Process `409104` picked up where `408670` left off. The Omega workflow and patch hash stayed the same. The patch count stayed at one. This separate patch stayed on hold. The [earlier drill](runs/receipts/restart-dec20.jsonl) has different process IDs.
 
+![Live restart at the review checkpoint. Workers 408670 and 409104 both show patch 038ee634036b4114 and a count of one](docs/screenshots/restart.png)
+
 ### What ran for seven hours?
 
 On December 20, Omega reviewed **one saved proposal** in 29 batches of 300 synthetic inputs. The original calculation gave 8,698 wrong answers. The proposal gave zero. Each batch read the same SonarQube analysis. The [timestamped log](runs/verified/8b5fb3686288f6ed.jsonl) records the work and timing. It cannot prove who was present.
+
+[![Morning handover generated from the saved run. Review 1c40191 by hand and ask the legacy owner which unit they send](docs/screenshots/handover.png)](runs/morning-report.md)
 
 [Replay the night](https://raisha.onrender.com/#night) · [Replay the original restart](https://raisha.onrender.com/#recovery) · [Read the original hold decision](runs/review.md)
 
@@ -348,6 +354,30 @@ Both commands check the parent, changed paths, regular file modes, every origina
 ## Optional workspace
 
 [Personal planning, private connections, backups and report delivery](docs/personal.md) run separately from the public review.
+
+### Private bot replies
+
+These screenshots come from separate tests in paired chats. Each bot reported tasks from its own conversation. The [overnight release report](runs/morning-report.md) was generated locally. We left out chat lists and hid the Slack task ID.
+
+**Telegram** · After saving one task, Raisha answered `!voice` with a four-second voice note. The text reply to `!brief` shows the same count.
+
+![Telegram conversation with the voice note and text summary showing one open task, none due and none starred](docs/screenshots/telegram.png)
+
+**Slack** · In response to `!voice plan`, Raisha suggested ten minutes for the oldest unscheduled task and attached the audio.
+
+![Slack showing the command, Raisha’s ten-minute plan and the Raisha briefing audio file](docs/screenshots/slack.png)
+
+**Discord** · Raisha recorded a confirmed DM reply. Discord displayed the briefing as an Ogg attachment.
+
+![Discord connection in Raisha showing five-minute sync and a confirmed DM reply](docs/screenshots/discord-reply.jpg)
+
+![Discord audio player for the 22.08 KB briefing.ogg attachment](docs/screenshots/discord-audio.png)
+
+**Gmail** · The connection check reached the mailbox and starred list. That sync imported zero new tasks. Raisha reads recent starred subjects and skips bodies and attachments.
+
+![Gmail access check with the last import count and sync controls](docs/screenshots/gmail-access.jpg)
+
+[Set up private connections and choose which bots can reply](docs/personal.md#connect-private-sources)
 
 ## Credits
 
